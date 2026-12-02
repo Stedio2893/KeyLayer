@@ -50,6 +50,7 @@ namespace KeyLayer
         TextBox tbSeq, tbLabel;
         Button btAssign, btRemove, btCapture, btTest;
         TrackBar tbOpacity, tbScale;
+        NumericUpDown nudMouse;
         int selected = -1;   // plain VK of the selected key
         int variant;         // 0, KeyNames.SrcShift or KeyNames.SrcCtrl
         bool loading;
@@ -455,6 +456,21 @@ namespace KeyLayer
             AddRow(opt, "Posizione overlay:", cbPos, null);
             AddRow(opt, "Opacità overlay:", tbOpacity, lblOpacity);
             AddRow(opt, "Dimensione overlay:", tbScale, lblScale);
+
+            // pointer slowdown while the layer is on
+            var mouseRow = Flow(FlowDirection.LeftToRight);
+            nudMouse = new NumericUpDown { Minimum = 0, Maximum = 90, Increment = 5, Width = S(64), Margin = new Padding(0, S(2), S(6), 0) };
+            nudMouse.ValueChanged += delegate
+            {
+                if (loading) return;
+                cfg.MouseSlowdown = (int)nudMouse.Value;
+                changed();
+            };
+            mouseRow.Controls.Add(nudMouse);
+            mouseRow.Controls.Add(new Label { AutoSize = true, Text = "% più lento  (0 = velocità normale)", Margin = new Padding(0, S(5), 0, 0) });
+            AddRow(opt, "Mouse con layer attivo:", mouseRow, null);
+            optTip.SetToolTip(nudMouse, "Mentre il layer è attivo il puntatore percorre solo una parte di ogni movimento,\n" +
+                                        "come se il mouse avesse meno DPI. Penne e touch non vengono rallentati.");
             foreach (CheckBox cb in new[] { chSticky, chAuto })
             {
                 opt.Controls.Add(cb, 0, opt.RowCount);
@@ -470,7 +486,7 @@ namespace KeyLayer
             {
                 AutoSize = true, ForeColor = SystemColors.GrayText, Anchor = AnchorStyles.Left,
                 MaximumSize = new Size(kb.Width - S(330), 0),
-                Text = "Config: KeyLayer.ini (cartella del programma)",
+                Text = "KeyLayer " + Application.ProductVersion + "  ·  config: KeyLayer.ini (cartella del programma)",
             };
             var fb = Flow(FlowDirection.LeftToRight);
             fb.Anchor = AnchorStyles.Right;
@@ -699,6 +715,7 @@ namespace KeyLayer
             try { chAuto.Checked = Autostart.IsEnabled(); } catch (Exception) { }
             foreach (object o in cbMode.Items) if (((Item)o).Value == (int)cfg.Mode) cbMode.SelectedItem = o;
             chSticky.Checked = cfg.DisableStickyKeys;
+            nudMouse.Value = Math.Max(0, Math.Min(90, cfg.MouseSlowdown));
             loading = false;
         }
 
@@ -937,10 +954,12 @@ namespace KeyLayer
 
         void UpdateHint()
         {
-            string extra = cfg.Mode == ActivationMode.Hold
-                ? " In modalità «tieni premuto», se il primo tasto premuto non è rimappato, " + AppConfig.ToggleName(cfg.ToggleVk) +
-                  " funziona normalmente (es. per le maiuscole)."
-                : "";
+            string key = AppConfig.ToggleName(cfg.ToggleVk);
+            bool modifier = (cfg.ToggleVk >= 0xA0 && cfg.ToggleVk <= 0xA5) || cfg.ToggleVk == 0x5B || cfg.ToggleVk == 0x5C;
+            string extra = cfg.Mode != ActivationMode.Hold ? ""
+                : modifier ? " In modalità «tieni premuto», se il primo tasto premuto non è rimappato, " + key +
+                             " funziona normalmente (es. per le maiuscole)."
+                           : " In modalità «tieni premuto», un tocco breve di " + key + " da solo fa la sua funzione normale.";
             var others = cfg.ProfileGestures();
             string own = others.Count > 0 ? " Tasti propri dei profili: " + string.Join(", ", others) + "." : "";
             hint.Text = "Clicca un tasto sulla tastiera (oppure «Premi un tasto…») e scegli in cosa trasformarlo. " +

@@ -95,6 +95,7 @@ namespace KeyLayer
         public ActivationMode Mode = ActivationMode.DoubleTap;
         public int DoubleTapMs = 400;
         public bool DisableStickyKeys = true;
+        public int MouseSlowdown = 50;    // % slower pointer while the layer is on (0 = off)
         public bool Existed;
 
         public Profile Active
@@ -297,6 +298,7 @@ namespace KeyLayer
                             c.Mode = TryParseMode(val, out am) ? am : ActivationMode.DoubleTap;
                             break;
                         case "doubletapms": c.DoubleTapMs = ParseInt(val, 400, 150, 1000); break;
+                        case "mouseslowdown": c.MouseSlowdown = ParseInt(val, 50, 0, 90); break;
                         case "disablestickykeys": c.DisableStickyKeys = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
                         case "togglekey":
                             int t;
@@ -363,6 +365,8 @@ namespace KeyLayer
             sb.AppendLine("ActivationMode=" + Mode);
             sb.AppendLine("DoubleTapMs=" + DoubleTapMs);
             sb.AppendLine("DisableStickyKeys=" + (DisableStickyKeys ? "1" : "0"));
+            sb.AppendLine("; MouseSlowdown: puntatore piu' lento del N% mentre il layer e' attivo (0 = velocita' normale)");
+            sb.AppendLine("MouseSlowdown=" + MouseSlowdown);
             sb.AppendLine("Opacity=" + Opacity);
             sb.AppendLine("Scale=" + Scale);
             sb.AppendLine("; Position: Auto | BottomCenter | BottomLeft | BottomRight | TopCenter | TopLeft | TopRight | Center");
@@ -409,15 +413,34 @@ namespace KeyLayer
             }
         }
 
-        /// <summary>If autostart is on but the portable folder was moved, point it to the current location.</summary>
+        /// <summary>
+        /// If autostart is on but the portable folder was moved (the registered exe is gone), point it to the current
+        /// location. A second copy started from elsewhere (e.g. a USB stick) must not take the entry over.
+        /// </summary>
         public static void RefreshPath()
         {
             using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
             {
                 if (k == null) return;
                 string cur = k.GetValue(ValueName) as string;
-                if (cur != null && cur != Command) k.SetValue(ValueName, Command);
+                if (cur == null || cur == Command) return;
+                string exe = RegisteredExe(cur);
+                if (exe != null && File.Exists(exe)) return;
+                k.SetValue(ValueName, Command);
             }
+        }
+
+        /// <summary>The exe path of a Run command line: "C:\...\KeyLayer.exe" /autostart → C:\...\KeyLayer.exe</summary>
+        static string RegisteredExe(string command)
+        {
+            command = command.Trim();
+            if (command.StartsWith("\""))
+            {
+                int end = command.IndexOf('"', 1);
+                return end > 1 ? command.Substring(1, end - 1) : null;
+            }
+            int sp = command.IndexOf(' ');
+            return sp > 0 ? command.Substring(0, sp) : command;
         }
     }
 }

@@ -44,6 +44,16 @@ Con **Automatica** (predefinita) l'overlay compare sul monitor dove si trova il 
 
 Se mentre è visibile ci passi sopra col mouse, o passi su un altro monitor, l'overlay si sposta. Sono disponibili anche posizioni fisse.
 
+### Mouse più lento con il layer attivo
+
+Finché il layer è attivo, il puntatore si muove più lentamente, come se il mouse avesse meno DPI: utile per i movimenti di precisione mentre usi i tasti del layer. Per impostazione predefinita è più lento del **50%**. Si regola in Impostazioni → Opzioni → «Mouse con layer attivo» (0 = velocità normale), oppure con `MouseSlowdown` nel file ini.
+
+- Le impostazioni del mouse di Windows non vengono toccate: quando il layer si spegne, il puntatore torna subito alla velocità normale.
+- Penne e touch non vengono rallentati, e nemmeno il controllo remoto o i movimenti simulati da altri programmi. Le tavolette grafiche in modalità «mouse» (per esempio Wacom con alcuni driver) potrebbero invece essere rallentate: se succede, metti il valore a 0.
+- I giochi che leggono il mouse direttamente (raw input) non sono influenzati.
+- **Trackpad e modalità «tieni premuto»:** molti trackpad (per esempio Synaptics) si bloccano da soli mentre si tiene premuto un tasto, per evitare tocchi accidentali mentre si scrive. Con un tasto di attivazione «tieni premuto» il trackpad può quindi restare fermo finché il layer è attivo: non dipende da KeyLayer. Usa il **doppio tocco**, oppure riduci o disattiva il blocco durante la digitazione nelle impostazioni del trackpad.
+- Se il puntatore non segue il rallentamento, KeyLayer lo disattiva da solo e avvisa con una notifica: il mouse non resta mai bloccato.
+
 ### Desktop virtuali
 
 L'overlay compare sempre sul desktop virtuale su cui stai lavorando, e se cambi desktop con il layer attivo ti segue. Anche la finestra delle impostazioni si riapre sul desktop corrente, invece di riportarti su quello dove l'avevi lasciata.
@@ -123,6 +133,7 @@ ToggleKey=RShift
 ActivationMode=DoubleTap
 DoubleTapMs=400
 DisableStickyKeys=1
+MouseSlowdown=50
 Opacity=90
 Scale=100
 Position=Auto
@@ -151,7 +162,7 @@ Sintassi di una riga: `Tasto=Destinazione | etichetta`. Il tasto può avere il p
 
 ## Note
 
-- **Portabilità:** tutto resta nella cartella dell'exe. L'unica eccezione è l'opzione "Avvia con Windows" (disattivata di default), che aggiunge una voce nel registro utente `HKCU\...\Run`; togliendo la spunta la voce viene rimossa. Se sposti la cartella, al primo avvio la voce viene aggiornata al nuovo percorso.
+- **Portabilità:** tutto resta nella cartella dell'exe. L'unica eccezione è l'opzione "Avvia con Windows" (disattivata di default), che aggiunge una voce nel registro utente `HKCU\...\Run`; togliendo la spunta la voce viene rimossa. Se sposti la cartella, al primo avvio la voce viene aggiornata al nuovo percorso. Una seconda copia avviata da un'altra cartella (per esempio da una chiavetta USB) non tocca la voce, finché l'exe registrato esiste.
 - **Finestre come amministratore:** per una regola di sicurezza di Windows (UIPI), un programma non elevato non può intercettare i tasti delle finestre aperte come amministratore. Per rimappare anche lì, avvia KeyLayer come amministratore.
 - **Menu dell'icona:** Impostazioni, attiva/disattiva il layer, *Profilo* (cambio rapido), *Sospendi* (disattiva KeyLayer senza chiuderlo), apri cartella, esci.
 - **Da riga di comando:** `KeyLayer.exe` con l'app già aperta apre le impostazioni; `KeyLayer.exe /exit` la chiude in modo pulito, ripristinando anche i Tasti permanenti; `/silent` la avvia senza notifica.

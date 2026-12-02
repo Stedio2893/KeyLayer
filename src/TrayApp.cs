@@ -78,7 +78,7 @@ namespace KeyLayer
         Screen overlayScreen;
         IntPtr overlayHkl;
         int redrawPending;
-        bool saveErrorShown;
+        bool saveErrorShown, mouseWarned;
 
         public TrayApp(bool silent)
         {
@@ -125,7 +125,17 @@ namespace KeyLayer
             // on the hook in between.
             Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
-            hookWatchdog.Tick += delegate { engine.CheckHooks(); };
+            hookWatchdog.Tick += delegate
+            {
+                engine.CheckHooks();
+                if (engine.MouseSlowdownFailed && !mouseWarned)
+                {
+                    mouseWarned = true;
+                    tray.ShowBalloonTip(6000, "KeyLayer – mouse",
+                        "Il puntatore non seguiva il rallentamento, quindi è stato disattivato e il mouse va a velocità normale. " +
+                        "Si riattiva cambiando l'opzione «Mouse con layer attivo» o riavviando KeyLayer.", ToolTipIcon.Warning);
+                }
+            };
             hookWatchdog.Start();
 
             if (!cfg.Existed && !silent) ShowSettings();
@@ -148,6 +158,8 @@ namespace KeyLayer
             foreach (Profile p in cfg.Profiles)
                 if (p.KeyVk != 0 && p.KeyVk != cfg.ToggleVk) list.Add(MakeSwitcher(p.KeyVk, p.KeyMode, p, keys));
             engine.DoubleTapMs = cfg.DoubleTapMs;
+            engine.MouseSlowdownPercent = cfg.MouseSlowdown; // also re-arms the slowdown after a failure
+            mouseWarned = false;
             engine.Switchers = list.ToArray();
         }
 

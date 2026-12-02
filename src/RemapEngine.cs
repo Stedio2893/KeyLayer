@@ -66,6 +66,19 @@ namespace KeyLayer
         Action<int> capture;
 
         volatile int lastHookTick = Environment.TickCount;   // last time a hook saw any input
+
+        // Pointer slowdown while the layer is on: each move is scaled, the fractions carried over.
+        volatile float mouseFactor = 1f;
+        double moveRestX, moveRestY;
+        Switcher moveRestFor;
+        // safety: if the pointer stops following the moves we send, give up slowing it for this layer activation
+        // (never freeze the mouse); slowFailed stays set so the UI can tell the user once
+        volatile bool slowBroken, slowFailed;
+        Switcher slowBrokenFor;
+        bool slowSent;
+        Native.POINT slowFrom, slowTarget;
+        int slowIgnored;
+        static readonly bool ScaleInjectedMoves = Environment.GetEnvironmentVariable("KEYLAYER_SCALE_INJECTED") == "1"; // tests only
         int lastRehookTick = Environment.TickCount;
 
         // ---- hook-thread-only state ----
@@ -124,6 +137,16 @@ namespace KeyLayer
         }
 
         public int DoubleTapMs { get { return doubleTapMs; } set { doubleTapMs = value; } }
+
+        /// <summary>How much slower the pointer moves while the layer is on, in % (0 = normal speed).</summary>
+        public int MouseSlowdownPercent
+        {
+            get { return (int)Math.Round((1f - mouseFactor) * 100f); }
+            set { mouseFactor = 1f - Math.Max(0, Math.Min(90, value)) / 100f; slowBroken = false; slowFailed = false; }
+        }
+
+        /// <summary>True once the slowdown had to switch itself off because the pointer did not follow (see SlowMove).</summary>
+        public bool MouseSlowdownFailed { get { return slowFailed; } }
         public bool Active { get { return current != null; } }
         public bool ActiveIsHold { get { return current != null && activeByHold; } }
         public string ActiveProfile { get { Switcher c = current; return c != null ? c.Profile : null; } }
@@ -312,7 +335,11 @@ namespace KeyLayer
                 if (holdInjected) { Send(holdVk, true); holdInjected = false; }
                 if (holdDecision != HoldPlain) EndHoldLayer();
             }
-            if (ntDown && ntVk == vk) ntDown = false;
+            if (ntDown && ntVk == vk)
+            {
+                if (ntPass) Send(ntVk, true); // we sent its down for the apps: send the release that never came
+                ntDown = false;
+            }
             if (modTapDown && modTapVk == vk) modTapDown = false;
             swallowUp.Remove(vk);
         }
@@ -366,6 +393,11 @@ namespace KeyLayer
             if (nCode >= 0)
             {
                 int m = wParam.ToInt32();
+                if (m == Native.WM_MOUSEMOVE)
+                {
+                    if (mouseFactor < 0.999f && current != null && enabled && SlowMove(lParam)) return (IntPtr)1;
+                    return Native.CallNextHookEx(msHook, nCode, wParam, lParam);
+                }
                 bool button = m == Native.WM_LBUTTONDOWN || m == Native.WM_RBUTTONDOWN || m == Native.WM_MBUTTONDOWN ||
                               m == Native.WM_XBUTTONDOWN || m == Native.WM_MOUSEWHEEL || m == Native.WM_MOUSEHWHEEL;
                 if (button)
@@ -390,6 +422,82 @@ namespace KeyLayer
                 }
             }
             return Native.CallNextHookEx(msHook, nCode, wParam, lParam);
+        }
+
+        /// <summary>
+        /// Layer on: the pointer covers only mouseFactor of each move (like a lower DPI). The hook runs before the
+        /// cursor moves: the original move is blocked and an absolute move to the scaled position is queued instead
+        /// (SetCursorPos from inside the hook is undone by Windows for physical input).
+        /// Pen / touch and other programs' injected moves (remote desktop, tablets) are left alone.
+        /// </summary>
+        bool SlowMove(IntPtr lParam)
+        {
+            if (moveRestFor != current)
+            {
+                // a new layer activation: start clean, and give the slowdown another chance if it failed before
+                moveRestX = moveRestY = 0;
+                moveRestFor = current;
+                slowSent = false;
+                slowIgnored = 0;
+                if (slowBroken && slowBrokenFor != current) slowBroken = false;
+            }
+            if (slowBroken) return false;
+            var ms = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
+            if (ms.dwExtraInfo == Signature) return false;
+            if ((ms.flags & 0x3) != 0 && !ScaleInjectedMoves) return false;          // LLMHF_INJECTED / LOWER_IL_INJECTED
+            if ((ms.dwExtraInfo.ToInt64() & 0xFFFFFF00) == 0xFF515700) return false; // pen or touch
+            Native.POINT cur;
+            if (!Native.GetCursorPos(out cur)) return false;
+            int dx = ms.pt.x - cur.x, dy = ms.pt.y - cur.y; // Windows computes pt from the real cursor: the true delta
+            if (dx == 0 && dy == 0) return false;
+
+            // Safety: we keep sending moves but the pointer does not budge. Stop slowing, let moves through.
+            if (slowSent && cur.x == slowFrom.x && cur.y == slowFrom.y)
+            {
+                if (++slowIgnored > 40)
+                {
+                    slowBroken = slowFailed = true;
+                    slowBrokenFor = current;
+                    slowSent = false;
+                    return false;
+                }
+            }
+            else slowIgnored = 0;
+            slowFrom = cur;
+
+            // Our previous move may still be queued (two physical moves in a row): build on its target, not on the
+            // cursor, or that movement would be lost. Unless something else moved the pointer far away meanwhile.
+            Native.POINT from = cur;
+            if (slowSent && Math.Abs(cur.x - slowTarget.x) <= 64 && Math.Abs(cur.y - slowTarget.y) <= 64) from = slowTarget;
+
+            double fx = dx * mouseFactor + moveRestX, fy = dy * mouseFactor + moveRestY;
+            int mx = (int)Math.Truncate(fx), my = (int)Math.Truncate(fy);
+            moveRestX = fx - mx;
+            moveRestY = fy - my;
+            if (mx != 0 || my != 0)
+            {
+                slowTarget = MoveCursorTo(from.x + mx, from.y + my);
+                slowSent = true;
+            }
+            return true;
+        }
+
+        /// <summary>Queues an absolute pointer move (not accelerated), marked as ours so the hook lets it through.</summary>
+        static Native.POINT MoveCursorTo(int x, int y)
+        {
+            int left = Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN), top = Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN);
+            int w = Math.Max(1, Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN)), h = Math.Max(1, Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN));
+            x = Math.Max(left, Math.Min(left + w - 1, x));
+            y = Math.Max(top, Math.Min(top + h - 1, y));
+            var inp = new Native.INPUT[1];
+            inp[0].type = Native.INPUT_MOUSE;
+            // aim at the middle of the pixel so the 0..65535 range maps back exactly onto it
+            inp[0].u.mi.dx = (int)((x - left + 0.5) * 65536.0 / w);
+            inp[0].u.mi.dy = (int)((y - top + 0.5) * 65536.0 / h);
+            inp[0].u.mi.dwFlags = Native.MOUSEEVENTF_MOVE | Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK;
+            inp[0].u.mi.dwExtraInfo = Signature;
+            Native.SendInput(1, inp, InputSize);
+            return new Native.POINT(x, y);
         }
 
         static void ReinjectMouse(int msg, uint mouseData)
