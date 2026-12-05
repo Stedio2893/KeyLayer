@@ -96,6 +96,8 @@ namespace KeyLayer
         public int DoubleTapMs = 400;
         public bool DisableStickyKeys = true;
         public int MouseSlowdown = 50;    // % slower pointer while the layer is on (0 = off)
+        public bool BlockUnmapped = true; // layer on: keys that are not remapped do not reach the apps
+        public string KeyboardType = "Auto"; // drawn keyboard: Auto, IT, UK, US, DE, FR, ES, ISO, ANSI (see Layout.Types)
         public bool Existed;
 
         public Profile Active
@@ -299,6 +301,8 @@ namespace KeyLayer
                             break;
                         case "doubletapms": c.DoubleTapMs = ParseInt(val, 400, 150, 1000); break;
                         case "mouseslowdown": c.MouseSlowdown = ParseInt(val, 50, 0, 90); break;
+                        case "keyboardtype": c.KeyboardType = Layout.NormalizeType(val); break;
+                        case "blockunmapped": c.BlockUnmapped = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
                         case "disablestickykeys": c.DisableStickyKeys = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
                         case "togglekey":
                             int t;
@@ -353,6 +357,7 @@ namespace KeyLayer
             sb.AppendLine(";   Tasto con varianti:  Shift+X, Ctrl+F (valgono solo con quel modificatore premuto)");
             sb.AppendLine(";   Sequenza ed etichetta:  D=Home, Shift+Down, Ctrl+X | dd     O=End, Enter, LayerOff | o");
             sb.AppendLine(";   LayerOff = disattiva il layer (come tornare in insert mode in Vim)");
+            sb.AppendLine(";   MoveOverlay = sposta l'overlay sul lato successivo dello schermo (sopra, destra, sotto, sinistra)");
             sb.AppendLine(";   @Key=F9 e @Mode=Hold|DoubleTap|SingleTap: tasto proprio del profilo (lo attiva direttamente)");
             sb.AppendLine("; Nomi: A-Z, 0-9, F1-F24, Up, Down, Left, Right, Home, End, PageUp, PageDown, Insert, Delete,");
             sb.AppendLine(";       Backspace, Enter, Escape, Tab, Space, LShift, RShift, LCtrl, RCtrl, LAlt, RAlt, LWin, Apps,");
@@ -367,9 +372,13 @@ namespace KeyLayer
             sb.AppendLine("DisableStickyKeys=" + (DisableStickyKeys ? "1" : "0"));
             sb.AppendLine("; MouseSlowdown: puntatore piu' lento del N% mentre il layer e' attivo (0 = velocita' normale)");
             sb.AppendLine("MouseSlowdown=" + MouseSlowdown);
+            sb.AppendLine("; BlockUnmapped: 1 = con il layer attivo i tasti non rimappati sono bloccati (e diventano rossi), 0 = funzionano normalmente");
+            sb.AppendLine("BlockUnmapped=" + (BlockUnmapped ? "1" : "0"));
+            sb.AppendLine("; KeyboardType: tastiera disegnata. Auto | IT | UK | US | DE | FR | ES (forma e scritte) | ISO | ANSI (solo forma)");
+            sb.AppendLine("KeyboardType=" + KeyboardType);
             sb.AppendLine("Opacity=" + Opacity);
             sb.AppendLine("Scale=" + Scale);
-            sb.AppendLine("; Position: Auto | BottomCenter | BottomLeft | BottomRight | TopCenter | TopLeft | TopRight | Center");
+            sb.AppendLine("; Position: Auto | BottomCenter | BottomLeft | BottomRight | TopCenter | TopLeft | TopRight | Center | LeftCenter | RightCenter");
             sb.AppendLine("Position=" + Position);
             foreach (Profile p in Profiles)
             {

@@ -61,16 +61,18 @@ namespace KeyLayer
     internal sealed class TrayApp : ApplicationContext
     {
         const int HoldShowDelayMs = 180;   // hold mode: quick Shift+letter for capitals must not flash the overlay
+        const int RejectFlashMs = 450;     // a blocked key stays red at least this long, so a quick tap is visible
 
         readonly AppConfig cfg;
         readonly RemapEngine engine = new RemapEngine();
         readonly HostWindow host = new HostWindow();
-        readonly List<KeyCap> layout = Layout.Build();
+        List<KeyCap> layout = Layout.Build();   // rebuilt for the keyboard type and Windows layout each time the overlay opens
         readonly NotifyIcon tray = new NotifyIcon();
         readonly Icon icoIdle, icoActive, icoPaused;
         readonly System.Windows.Forms.Timer followTimer = new System.Windows.Forms.Timer { Interval = 150 };
         readonly System.Windows.Forms.Timer holdShowTimer = new System.Windows.Forms.Timer { Interval = HoldShowDelayMs };
         readonly System.Windows.Forms.Timer hookWatchdog = new System.Windows.Forms.Timer { Interval = 2000 };
+        readonly System.Windows.Forms.Timer flashTimer = new System.Windows.Forms.Timer();  // ends the red flash of blocked keys
         ToolStripMenuItem miLayer, miPause;
         SettingsForm settings;
         OverlayForm overlay;               // exists only while visible
@@ -79,6 +81,7 @@ namespace KeyLayer
         IntPtr overlayHkl;
         int redrawPending;
         bool saveErrorShown, mouseWarned;
+        bool layerWasOn, capsAtActivation;
 
         public TrayApp(bool silent)
         {
@@ -92,8 +95,14 @@ namespace KeyLayer
             ApplyEngineSettings();
             engine.ActiveChanged += delegate { SafeInvoke(OnActiveChanged); };
             engine.PressedChanged += delegate { RequestRedraw(); };
+            engine.OverlayMoveRequested += delegate { SafeInvoke(CycleOverlayPosition); };
 
             followTimer.Tick += delegate { FollowTick(); };
+            flashTimer.Tick += delegate
+            {
+                flashTimer.Stop();
+                if (engine.Active && overlay != null) Redraw(false);
+            };
             holdShowTimer.Tick += delegate
             {
                 holdShowTimer.Stop();
@@ -158,6 +167,7 @@ namespace KeyLayer
             foreach (Profile p in cfg.Profiles)
                 if (p.KeyVk != 0 && p.KeyVk != cfg.ToggleVk) list.Add(MakeSwitcher(p.KeyVk, p.KeyMode, p, keys));
             engine.DoubleTapMs = cfg.DoubleTapMs;
+            engine.BlockUnmapped = cfg.BlockUnmapped;
             engine.MouseSlowdownPercent = cfg.MouseSlowdown; // also re-arms the slowdown after a failure
             mouseWarned = false;
             engine.Switchers = list.ToArray();
@@ -252,6 +262,12 @@ namespace KeyLayer
         void OnActiveChanged()
         {
             UpdateTrayText();
+            if (engine.Active && !layerWasOn)
+            {
+                // The overlay's Caps Lock LED shows the state the keyboard had when the layer came on.
+                try { capsAtActivation = Control.IsKeyLocked(Keys.CapsLock); } catch (Exception) { capsAtActivation = false; }
+            }
+            layerWasOn = engine.Active;
             if (engine.Active)
             {
                 // Hold: wait a moment (a quick Shift+letter must not flash the overlay), unless it is already up
@@ -271,7 +287,7 @@ namespace KeyLayer
         {
             HideOverlay();
             overlayHkl = Native.ForegroundKeyboardLayout();
-            Layout.Resolve(layout, overlayHkl);
+            layout = Layout.Build(cfg.KeyboardType, overlayHkl);
             // A brand-new window always opens on the virtual desktop the user is on.
             overlay = new OverlayForm();
             IntPtr h = overlay.Handle;
@@ -316,6 +332,30 @@ namespace KeyLayer
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX;
         }
 
+        /// <summary>
+        /// Unmapped keys the layer swallowed: the ones held down now, plus those pressed in the last moments, so
+        /// that even a quick tap shows up in red. Schedules the redraw that clears the flash.
+        /// </summary>
+        HashSet<int> RejectedKeys()
+        {
+            var set = new HashSet<int>(engine.Blocked);
+            int now = Environment.TickCount, next = int.MaxValue;
+            foreach (BlockedPress b in engine.RecentBlocked)
+            {
+                int age = unchecked(now - b.Tick);
+                if (age < 0 || age >= RejectFlashMs || set.Contains(b.Vk)) continue;
+                set.Add(b.Vk);
+                next = Math.Min(next, RejectFlashMs - age);
+            }
+            flashTimer.Stop();
+            if (next != int.MaxValue)
+            {
+                flashTimer.Interval = Math.Max(15, next + 10);
+                flashTimer.Start();
+            }
+            return set;
+        }
+
         void Redraw(bool reposition)
         {
             if (overlay == null) return;
@@ -345,6 +385,8 @@ namespace KeyLayer
                 Hkl = overlayHkl,
                 Variant = variant,
                 ProfileName = engine.ActiveProfile ?? cfg.Active.Name,
+                Rejected = RejectedKeys(),
+                CapsLed = capsAtActivation,
             };
             using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
             {
@@ -377,6 +419,8 @@ namespace KeyLayer
                 case "BottomLeft": return new Point(wa.Left + gap, wa.Bottom - h - gap);
                 case "BottomRight": return new Point(wa.Right - w - gap, wa.Bottom - h - gap);
                 case "Center": return new Point(cx, cy);
+                case "LeftCenter": return new Point(wa.Left + gap, cy);
+                case "RightCenter": return new Point(wa.Right - w - gap, cy);
             }
             double ry = (c.Y - wa.Top) / (double)Math.Max(1, wa.Height);
             if (ry >= 2 / 3.0) return top;
@@ -384,6 +428,35 @@ namespace KeyLayer
             var right = new Point(wa.Right - w - gap, cy);
             if (c.X >= right.X - gap) return new Point(wa.Left + gap, cy); // the cursor would be under it: go left
             return right;
+        }
+
+        /// <summary>The overlay goes round the middle of the screen's sides, clockwise.</summary>
+        static readonly string[] SideCycle = { "TopCenter", "RightCenter", "BottomCenter", "LeftCenter" };
+
+        /// <summary>
+        /// The MoveOverlay key: next side of the screen. From a position outside the cycle (Auto, a corner…) it
+        /// starts from the side the overlay is closest to now, so the first press always moves it visibly.
+        /// The choice is saved, like a position picked in the settings.
+        /// </summary>
+        void CycleOverlayPosition()
+        {
+            int i = Array.IndexOf(SideCycle, cfg.Position);
+            if (i < 0)
+            {
+                i = 2; // bottom, if the overlay is not visible
+                if (overlay != null && overlayScreen != null)
+                {
+                    Rectangle wa = overlayScreen.WorkingArea;
+                    double dx = (overlayBounds.Left + overlayBounds.Width / 2.0 - (wa.Left + wa.Width / 2.0)) / Math.Max(1, wa.Width);
+                    double dy = (overlayBounds.Top + overlayBounds.Height / 2.0 - (wa.Top + wa.Height / 2.0)) / Math.Max(1, wa.Height);
+                    if (Math.Abs(dy) >= Math.Abs(dx)) i = dy < 0 ? 0 : 2;
+                    else i = dx > 0 ? 1 : 3;
+                }
+            }
+            cfg.Position = SideCycle[(i + 1) % SideCycle.Length];
+            TrySave();
+            if (engine.Active && overlay != null) Redraw(true);
+            if (settings != null && !settings.IsDisposed) settings.OnPositionChanged();
         }
 
         void ShowSettings()
@@ -410,7 +483,11 @@ namespace KeyLayer
             ApplyStickyKeys();
             UpdateTrayText();
             TrySave();
-            if (engine.Active && overlay != null) Redraw(true);
+            if (engine.Active && overlay != null)
+            {
+                layout = Layout.Build(cfg.KeyboardType, overlayHkl); // the keyboard type may have changed
+                Redraw(true);
+            }
         }
 
         void TrySave()
@@ -448,6 +525,7 @@ namespace KeyLayer
             AccessibilityGuard.Restore();
             followTimer.Stop();
             holdShowTimer.Stop();
+            flashTimer.Stop();
             tray.Visible = false;
             tray.Dispose();
             if (settings != null && !settings.IsDisposed) settings.Close();

@@ -13,7 +13,7 @@ Rimappatura dei tasti "a layer" per Windows, in stile Vim. Programma **portable*
 | Modalità | Come funziona |
 |---|---|
 | **Doppio tocco** (predefinita) | Due tocchi rapidi di Shift destro accendono il layer, altri due lo spengono. Shift destro continua a funzionare normalmente per le maiuscole. |
-| **Tieni premuto** | Il layer è attivo solo finché tieni premuto Shift destro. Il **primo** tasto che premi decide: se è rimappato (es. J) vale il layer; altrimenti Shift destro fa lo Shift normale (maiuscole, Shift+clic). L'overlay compare dopo circa 0,2 s, quindi non lampeggia quando scrivi una maiuscola. |
+| **Tieni premuto** | Il layer è attivo solo finché tieni premuto Shift destro. L'overlay compare dopo circa 0,2 s, quindi non lampeggia per una pressione breve. Con i [tasti non rimappati bloccati](#tasti-non-rimappati) (predefinito) Shift destro non scrive le maiuscole: usa lo Shift sinistro. Se invece togli il blocco, il **primo** tasto che premi decide: se è rimappato (es. J) vale il layer, altrimenti Shift destro fa lo Shift normale (maiuscole). Shift destro + clic resta sempre uno Shift+clic normale. |
 | **Tocco singolo** | Un tocco accende, un altro spegne. |
 
 Un "tocco" vale solo se Shift destro viene premuto **da solo**: Shift+tasto e Shift+clic non contano. L'intervallo del doppio tocco si regola nel file ini (`DoubleTapMs`, predefinito 400 ms).
@@ -35,6 +35,19 @@ Ogni profilo può avere anche un **tasto proprio** (riquadro Profili → «Tasto
 - Molti portatili hanno i tasti F «invertiti» (volume, luminosità…): in quel caso F9 si ottiene con **Fn+F9**, oppure attivando il blocco Fn.
 - Un tasto di attivazione non si può rimappare, e ogni tasto può attivare un solo profilo.
 
+### Tasti non rimappati
+
+Con il layer attivo, i tasti che **non** sono rimappati sono **bloccati**: non arrivano ai programmi e il layer resta attivo, così una lettera premuta per sbaglio non scrive nulla. Nell'overlay il tasto bloccato diventa **rosso** finché lo tieni premuto (anche un tocco rapido resta rosso per circa mezzo secondo).
+
+- **Shift, Ctrl, Alt e Win** funzionano sempre, così le combinazioni con i tasti rimappati restano valide (Shift + J = Shift + ←). I tasti non rimappati sono bloccati anche in combinazione: per esempio Ctrl+C con il layer attivo non copia.
+- I tasti di attivazione funzionano sempre.
+- Un tasto già premuto prima di attivare il layer non viene interrotto.
+- Si può tornare al comportamento precedente (i tasti non rimappati funzionano normalmente) togliendo la spunta in Impostazioni → Opzioni → «Con il layer attivo blocca i tasti non rimappati», oppure con `BlockUnmapped=0` nel file ini.
+
+### LED di Bloc Maiusc
+
+Sul tasto Bloc Maiusc dell'overlay c'è un piccolo **LED**, come su una tastiera vera: è **verde** se Bloc Maiusc era attivo nel momento in cui hai acceso il layer, scuro se era spento. Così, quando spegni il layer, sai già se scriverai in maiuscolo.
+
 ### Posizione dell'overlay
 
 Con **Automatica** (predefinita) l'overlay compare sul monitor dove si trova il puntatore del mouse, lontano da esso:
@@ -42,7 +55,20 @@ Con **Automatica** (predefinita) l'overlay compare sul monitor dove si trova il 
 - puntatore nel terzo **alto** → overlay **in basso**;
 - puntatore nella **fascia centrale** → overlay **a destra**, oppure a sinistra se il puntatore è già vicino al bordo destro.
 
-Se mentre è visibile ci passi sopra col mouse, o passi su un altro monitor, l'overlay si sposta. Sono disponibili anche posizioni fisse.
+Se mentre è visibile ci passi sopra col mouse, o passi su un altro monitor, l'overlay si sposta. Sono disponibili anche posizioni fisse, compreso il centro di ciascun lato dello schermo (sopra, sotto, a destra, a sinistra).
+
+**Tastiera disegnata:** in Impostazioni → Opzioni → «Tastiera disegnata» (o `KeyboardType` nel file ini) scegli come appare la tastiera, nell'overlay e nelle impostazioni:
+
+| Scelta | Forma | Scritte sui tasti |
+|---|---|---|
+| **Automatica** (predefinita) | ANSI se Windows usa il layout Inglese (Stati Uniti), altrimenti ISO | quelle del layout di Windows in uso |
+| Italiana · Inglese UK · Tedesca · Francese · Spagnola | ISO (Invio a L, tasto `<` accanto allo Shift sinistro) | quelle stampate sulla tastiera di quel paese |
+| Inglese US | ANSI (Invio largo, Shift sinistro lungo, `\` sopra l'Invio) | quelle della tastiera americana |
+| ISO · ANSI | la forma scelta | quelle del layout di Windows in uso |
+
+Cambia solo il disegno: i tasti rimappati restano i tasti fisici, qualunque scritta abbiano.
+
+**Spostarlo al volo:** assegna a un tasto la destinazione **«Sposta l'overlay»** (`MoveOverlay` nel file ini, es. `P=MoveOverlay`). Con il layer attivo, ogni pressione porta l'overlay al centro del lato successivo dello schermo, in senso orario: **sopra → destra → sotto → sinistra → sopra**. La prima pressione parte dal lato più vicino a dove si trova l'overlay in quel momento. La posizione scelta viene salvata, come se l'avessi impostata nelle Impostazioni.
 
 ### Mouse più lento con il layer attivo
 
@@ -117,7 +143,7 @@ Fai clic sull'icona nella barra delle applicazioni (oppure riavvia l'exe mentre 
 - clicca un tasto sulla tastiera disegnata, oppure usa **«Premi un tasto…»**;
 - scegli la variante: **da solo**, **con Shift** o **con Ctrl**. Per esempio `G` e `Shift+G` possono fare cose diverse. Con la variante selezionata, la tastiera mostra le mappature di quella variante;
 - scegli dal menu a tendina «Diventa» in cosa trasformarlo (frecce, Home/Fine, PagSu/PagGiù, Canc, Esc, tasti multimediali, lettere, F1-F24, «Esci dal layer», …) e, se vuoi, aggiungi i modificatori Ctrl/Shift/Alt/Win (es. `Y` → `Ctrl+←` per saltare di una parola);
-- **oppure** scrivi una **sequenza** di tasti separati da virgole, per esempio `End, Enter` o `Home, Shift+Down, Ctrl+X`. `LayerOff` spegne il layer in quel punto;
+- **oppure** scrivi una **sequenza** di tasti separati da virgole, per esempio `End, Enter` o `Home, Shift+Down, Ctrl+X`. `LayerOff` spegne il layer in quel punto, `MoveOverlay` sposta l'overlay sul lato successivo;
 - facoltativo: un'**etichetta** breve da mostrare sul tasto nell'overlay (es. «undo»);
 - premi **Assegna**. «Nessuno» disattiva il tasto mentre il layer è attivo;
 - opzioni: tasto di attivazione, modalità, posizione, opacità e dimensione dell'overlay, avvio con Windows.
@@ -134,6 +160,8 @@ ActivationMode=DoubleTap
 DoubleTapMs=400
 DisableStickyKeys=1
 MouseSlowdown=50
+BlockUnmapped=1
+KeyboardType=Auto
 Opacity=90
 Scale=100
 Position=Auto

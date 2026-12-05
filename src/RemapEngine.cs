@@ -13,6 +13,14 @@ namespace KeyLayer
         Hold = 2,       // layer active only while the switcher key is held
     }
 
+    /// <summary>An unmapped key swallowed by the layer, and when (Environment.TickCount).</summary>
+    internal struct BlockedPress
+    {
+        public readonly int Vk;
+        public readonly int Tick;
+        public BlockedPress(int vk, int tick) { Vk = vk; Tick = tick; }
+    }
+
     /// <summary>A key that switches a profile's layer on, with its gesture.</summary>
     internal sealed class Switcher
     {
@@ -42,7 +50,7 @@ namespace KeyLayer
         sealed class Held
         {
             public Mapping M;
-            public bool HasLayerOff;
+            public bool NoRepeat;   // contains a KeyLayer action (LayerOff, MoveOverlay): auto-repeat does not run it again
             public readonly List<int> Mods = new List<int>();        // modifiers we pressed for the target
             public readonly List<int> Suppressed = new List<int>();  // user's modifiers we released (Shift+X variants)
         }
@@ -63,6 +71,9 @@ namespace KeyLayer
         volatile bool enabled = true;
         volatile int[] pressedSnapshot = new int[0];
         volatile int holdVkPublic;
+        volatile bool blockUnmapped = true;
+        volatile int[] blockedSnapshot = new int[0];        // keys being swallowed right now
+        volatile BlockedPress[] recentBlocked = new BlockedPress[0]; // last swallowed presses, for a short red flash
         Action<int> capture;
 
         volatile int lastHookTick = Environment.TickCount;   // last time a hook saw any input
@@ -86,6 +97,8 @@ namespace KeyLayer
         readonly HashSet<int> pressed = new HashSet<int>();
         readonly Dictionary<int, uint> lastDown = new Dictionary<int, uint>();
         readonly HashSet<int> swallowUp = new HashSet<int>();
+        // unmapped keys pressed while the layer was on: swallowed until released (repeats and release included)
+        readonly HashSet<int> blocked = new HashSet<int>();
         // modifier switcher, tap modes (the key itself passes through)
         bool modTapDown, modTapDirty;
         int modTapVk;
@@ -111,6 +124,8 @@ namespace KeyLayer
         /// <summary>Raised on the hook thread or the caller's thread: handlers must marshal to the UI.</summary>
         public event EventHandler ActiveChanged;
         public event EventHandler PressedChanged;
+        /// <summary>A key mapped to MoveOverlay was pressed (raised on the hook thread).</summary>
+        public event EventHandler OverlayMoveRequested;
 
         /// <summary>Index 0 is the main switcher (it serves «Layer attivo» in the menu). Replace, never mutate.</summary>
         public Switcher[] Switchers
@@ -153,6 +168,18 @@ namespace KeyLayer
         public int ActiveVk { get { Switcher c = current; return c != null ? c.Vk : 0; } }
         public Dictionary<int, Mapping> ActiveMap { get { Switcher c = current; return c != null && c.Map != null ? c.Map : Empty; } }
         public int[] Pressed { get { return pressedSnapshot; } }
+
+        /// <summary>
+        /// Layer on: keys that are not remapped do not reach the apps (the layer stays on). Modifiers and switchers
+        /// are never blocked. Off: unmapped keys work normally, as before.
+        /// </summary>
+        public bool BlockUnmapped { get { return blockUnmapped; } set { blockUnmapped = value; } }
+
+        /// <summary>Unmapped keys held down right now and swallowed by the layer.</summary>
+        public int[] Blocked { get { return blockedSnapshot; } }
+
+        /// <summary>The latest swallowed presses with their time (Environment.TickCount), newest last.</summary>
+        public BlockedPress[] RecentBlocked { get { return recentBlocked; } }
         /// <summary>The hold-mode switcher being held right now (it is not a "real" Shift / Ctrl), or 0.</summary>
         public int HoldVk { get { return holdVkPublic; } }
 
@@ -310,6 +337,8 @@ namespace KeyLayer
             pressed.Clear();
             pressedSnapshot = new int[0];
             swallowUp.Clear();
+            blocked.Clear();
+            blockedSnapshot = new int[0];
             lastDown.Clear();
         }
 
@@ -342,6 +371,7 @@ namespace KeyLayer
             }
             if (modTapDown && modTapVk == vk) modTapDown = false;
             swallowUp.Remove(vk);
+            if (blocked.Remove(vk)) PublishBlocked();
         }
 
         /// <summary>
@@ -353,7 +383,7 @@ namespace KeyLayer
             List<int> gone = null;
             foreach (int p in pressed)
             {
-                if (p == except || held.ContainsKey(p) || (holdDown && p == holdVk) || (ntDown && !ntPass && p == ntVk)) continue;
+                if (p == except || held.ContainsKey(p) || blocked.Contains(p) || (holdDown && p == holdVk) || (ntDown && !ntPass && p == ntVk)) continue;
                 if ((Native.GetAsyncKeyState(p) & 0x8000) != 0) continue;
                 if (gone == null) gone = new List<int>();
                 gone.Add(p);
@@ -535,13 +565,14 @@ namespace KeyLayer
             bool up = msg == Native.WM_KEYUP || msg == Native.WM_SYSKEYUP;
             int vk = (int)k.vkCode;
             bool ext = (k.flags & 1) != 0;
+            bool wasDown = false;
 
             if (down)
             {
                 // A down of a key we think is already down is normally auto-repeat. If nothing came from it for a
                 // long time, though, its release was lost: recover before handling this new press.
                 uint last;
-                bool wasDown = pressed.Contains(vk);
+                wasDown = pressed.Contains(vk);
                 if (wasDown && lastDown.TryGetValue(vk, out last) && unchecked(k.time - last) > StaleMs)
                 {
                     RecoverLostRelease(vk);
@@ -580,6 +611,18 @@ namespace KeyLayer
             if (swallowUp.Contains(vk))
             {
                 if (up) swallowUp.Remove(vk);
+                return (IntPtr)1;
+            }
+
+            // An unmapped key swallowed by the layer: its repeats and its release are swallowed too, even if the
+            // layer went off meanwhile (the apps never saw it go down).
+            if (blocked.Contains(vk))
+            {
+                if (up)
+                {
+                    blocked.Remove(vk);
+                    PublishBlocked();
+                }
                 return (IntPtr)1;
             }
 
@@ -628,6 +671,7 @@ namespace KeyLayer
                 {
                     Mapping probe; int probeFlags;
                     if (Lookup(vk, out probe, out probeFlags)) holdDecision = HoldLayer;
+                    else if (blockUnmapped && enabled) holdDecision = HoldLayer; // the layer stays: the key is blocked below
                     else
                     {
                         BecomePlainHold();
@@ -648,7 +692,7 @@ namespace KeyLayer
                     // auto-repeat of a key that was remapped when it went down
                     var rep = new List<Native.INPUT>();
                     if (hd.M.IsSimple) { if (hd.M.Vk != 0) AddKey(rep, hd.M.Vk, false); }
-                    else if (!hd.HasLayerOff) RunSequence(hd.M, rep, hd.Suppressed);
+                    else if (!hd.NoRepeat) RunSequence(hd.M, rep, hd.Suppressed);
                     Flush(rep);
                     return (IntPtr)1;
                 }
@@ -657,7 +701,7 @@ namespace KeyLayer
                 if (current != null && enabled && Lookup(vk, out m, out variant))
                 {
                     hd = new Held { M = m };
-                    foreach (KeyStroke s in m.Steps) if (s.Vk == KeyNames.LayerOff) hd.HasLayerOff = true;
+                    foreach (KeyStroke s in m.Steps) if (KeyNames.IsPseudo(s.Vk)) hd.NoRepeat = true; // LayerOff, MoveOverlay: once per press
                     held[vk] = hd;
                     var batch = new List<Native.INPUT>();
                     // "Shift+G" / "Ctrl+F" variants: the physical modifier must not reach the target.
@@ -670,6 +714,20 @@ namespace KeyLayer
                         Flush(batch);
                     }
                     else RunSequence(m, batch, hd.Suppressed);
+                    return (IntPtr)1;
+                }
+                // Not remapped: with the layer on it does not reach the apps. Modifiers stay free (Shift+J, Ctrl+…),
+                // and so does the auto-repeat of a key that was already down before the layer came on.
+                if (current != null && enabled && blockUnmapped && !wasDown && !IsModifier(vk))
+                {
+                    blocked.Add(vk);
+                    var recent = new List<BlockedPress>();
+                    int now = Environment.TickCount;
+                    foreach (BlockedPress b in recentBlocked)
+                        if (b.Vk != vk && unchecked(now - b.Tick) < 2000) recent.Add(b);
+                    recent.Add(new BlockedPress(vk, now));
+                    recentBlocked = recent.ToArray();
+                    PublishBlocked();
                     return (IntPtr)1;
                 }
             }
@@ -688,6 +746,16 @@ namespace KeyLayer
                 }
             }
             return Native.CallNextHookEx(kbHook, nCode, wParam, lParam);
+        }
+
+        /// <summary>Publishes the swallowed keys for the overlay (a new array: the UI reads it from another thread).</summary>
+        void PublishBlocked()
+        {
+            var arr = new int[blocked.Count];
+            blocked.CopyTo(arr);
+            blockedSnapshot = arr;
+            EventHandler h = PressedChanged;
+            if (h != null) h(this, EventArgs.Empty);
         }
 
         /// <summary>
@@ -923,6 +991,13 @@ namespace KeyLayer
                 {
                     Flush(batch);
                     Deactivate();
+                    continue;
+                }
+                if (s.Vk == KeyNames.MoveOverlay)
+                {
+                    Flush(batch);
+                    EventHandler mv = OverlayMoveRequested;
+                    if (mv != null) mv(this, EventArgs.Empty);
                     continue;
                 }
                 var mods = new List<int>();

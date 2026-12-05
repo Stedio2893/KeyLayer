@@ -11,6 +11,12 @@ namespace KeyLayer
         /// <summary>Pseudo-key: switches the layer off (Vim "insert mode").</summary>
         public const int LayerOff = 0x100;
 
+        /// <summary>Pseudo-key: moves the overlay to the next side of the screen (top → right → bottom → left).</summary>
+        public const int MoveOverlay = 0x101;
+
+        /// <summary>Pseudo-keys are actions of KeyLayer, not keys: they can be targets only, and are never held down.</summary>
+        public static bool IsPseudo(int vk) { return vk >= 0x100 && vk <= 0xFFFF; }
+
         /// <summary>Flags added to a source VK for the "with Shift" / "with Ctrl" variants of a key.</summary>
         public const int SrcShift = 0x10000, SrcCtrl = 0x20000;
         public const int SrcMask = SrcShift | SrcCtrl;
@@ -71,6 +77,7 @@ namespace KeyLayer
             N(0x11, "Ctrl", "Ctrl");
             N(0x12, "Alt", "Alt");
             N(LayerOff, "LayerOff", "esci");
+            N(MoveOverlay, "MoveOverlay", "sposta");
 
             for (int i = 1; i <= 24; i++) N(0x6F + i, "F" + i, "F" + i);
             for (char c = 'A'; c <= 'Z'; c++) N(c, c.ToString(), c.ToString());
@@ -143,7 +150,7 @@ namespace KeyLayer
                 else return false;
             }
             int vk;
-            if (!TryParse(parts[parts.Length - 1], out vk) || vk == 0 || vk == LayerOff) return false;
+            if (!TryParse(parts[parts.Length - 1], out vk) || vk == 0 || IsPseudo(vk)) return false;
             key = vk | flags;
             return true;
         }
@@ -206,7 +213,7 @@ namespace KeyLayer
         }
 
         /// <summary>Single key, held while the source key is held (0 = key disabled).</summary>
-        public bool IsSimple { get { return Steps.Length == 1 && Steps[0].Vk != KeyNames.LayerOff; } }
+        public bool IsSimple { get { return Steps.Length == 1 && !KeyNames.IsPseudo(Steps[0].Vk); } }
         public int Vk { get { return Steps[0].Vk; } }
         public int Mods { get { return Steps[0].Mods; } }
 
@@ -247,7 +254,8 @@ namespace KeyLayer
             KeyStroke s = Steps[0];
             string body;
             if (Steps.Length == 1 && s.Vk == 0 && s.Mods == 0) body = "(tasto disattivato)";
-            else if (Steps.Length == 1 && s.Vk != KeyNames.LayerOff)
+            else if (Steps.Length == 1 && s.Vk == KeyNames.MoveOverlay && s.Mods == 0) body = "sposta l'overlay sul lato successivo";
+            else if (Steps.Length == 1 && !KeyNames.IsPseudo(s.Vk))
             {
                 string p = ModPrefix(s.Mods);
                 if (s.Vk == 0) body = p.TrimEnd('+');
