@@ -18,6 +18,8 @@ namespace KeyLayer
         public int Variant;          // KeyNames.SrcShift / SrcCtrl: show the mappings of that variant
         public bool StrictVariant;   // true: with a variant, show only its own mappings (settings); false: fall back to plain keys (overlay)
         public string ProfileName;   // drawn in the empty area under the navigation cluster
+        public ICollection<int> Rejected; // unmapped keys swallowed by the layer: drawn in red (overlay)
+        public bool? CapsLed;        // overlay: Caps Lock state when the layer came on, as a LED on the Caps key; null = no LED
     }
 
     /// <summary>Draws the keyboard; shared by the overlay and the settings window.</summary>
@@ -31,6 +33,11 @@ namespace KeyLayer
         static readonly Color TextNormal = Color.FromArgb(235, 222, 223, 230);
         static readonly Color TextDim = Color.FromArgb(150, 222, 223, 230);
         static readonly Color SelectColor = Color.FromArgb(255, 64, 150, 255);
+        static readonly Color RejectFill = Color.FromArgb(255, 120, 22, 28);
+        static readonly Color RejectBorder = Color.FromArgb(255, 255, 72, 72);
+        static readonly Color RejectText = Color.FromArgb(255, 255, 205, 205);
+        static readonly Color LedOn = Color.FromArgb(255, 70, 235, 110);
+        static readonly Color LedOff = Color.FromArgb(255, 34, 36, 40);
 
         public static float Margin(float unit) { return unit * 0.3f; }
 
@@ -108,12 +115,17 @@ namespace KeyLayer
                     }
                     bool isPressed = st.Pressed != null && st.Pressed.Contains(k.Vk);
                     bool isToggle = k.Vk == st.ToggleVk;
+                    bool rejected = !mapped && k.Vk != 0 && st.Rejected != null && st.Rejected.Contains(k.Vk);
 
-                    Color fill = mapped ? (isPressed ? MapFillPressed : MapFill) : (isPressed ? KeyFillPressed : KeyFill);
+                    Color fill = rejected ? RejectFill
+                               : mapped ? (isPressed ? MapFillPressed : MapFill) : (isPressed ? KeyFillPressed : KeyFill);
                     using (GraphicsPath path = KeyPath(k, unit, m, pad, rad))
                     {
                         using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                        if (k.R2.IsEmpty && (mapped || (isToggle && st.LayerActive)))
+                        if (rejected)
+                            using (var pen = new Pen(RejectBorder, Math.Max(1.5f, unit * 0.07f)))
+                                g.DrawPath(pen, path);
+                        else if (k.R2.IsEmpty && (mapped || (isToggle && st.LayerActive)))
                             using (var pen = new Pen(Color.FromArgb(mapped ? 190 : 255, Yellow), Math.Max(1f, unit * 0.045f)))
                                 g.DrawPath(pen, path);
                         if (k.Vk == st.SelectedVk)
@@ -121,7 +133,7 @@ namespace KeyLayer
                                 g.DrawPath(pen, path);
                     }
 
-                    string orig = KeyNames.Label(k.Vk, st.Hkl);
+                    string orig = k.Label ?? KeyNames.Label(k.Vk, st.Hkl);
                     if (mapped)
                     {
                         var small = new RectangleF(r.X + unit * 0.06f, r.Y + unit * 0.02f, r.Width - unit * 0.1f, unit * 0.3f);
@@ -133,9 +145,13 @@ namespace KeyLayer
                     else
                     {
                         var tr = RectangleF.Inflate(r, -unit * 0.05f, -unit * 0.03f);
-                        Color c = (isToggle && st.LayerActive) ? Yellow : TextNormal;
-                        DrawText(g, orig, tr, orig.Length <= 2 ? unit * 0.38f : unit * 0.25f, c, center, false);
+                        Color c = rejected ? RejectText : (isToggle && st.LayerActive) ? Yellow : TextNormal;
+                        DrawText(g, orig, tr, orig.Length <= 2 ? unit * 0.38f : unit * 0.25f, c, center, rejected);
                     }
+
+                    // Caps Lock LED, as on a real keyboard: top-right corner of the Caps key
+                    if (st.CapsLed.HasValue && k.Vk == 0x14)
+                        DrawLed(g, new PointF(r.Right - unit * 0.17f, r.Y + unit * 0.17f), unit, st.CapsLed.Value);
                 }
 
                 // Profile name (and active variant) in the free space under Ins/Home/PgUp - Del/End/PgDn
@@ -155,6 +171,25 @@ namespace KeyLayer
                     }
                 }
             }
+        }
+
+        /// <summary>A small round LED: lit green with a glow, or dark when off.</summary>
+        static void DrawLed(Graphics g, PointF c, float unit, bool on)
+        {
+            float rr = Math.Max(2f, unit * 0.075f);
+            if (on)
+            {
+                for (int i = 3; i >= 1; i--) // soft glow
+                {
+                    float gr = rr * (1f + i * 0.55f);
+                    using (var b = new SolidBrush(Color.FromArgb(38, LedOn)))
+                        g.FillEllipse(b, c.X - gr, c.Y - gr, gr * 2, gr * 2);
+                }
+            }
+            using (var b = new SolidBrush(on ? LedOn : LedOff))
+                g.FillEllipse(b, c.X - rr, c.Y - rr, rr * 2, rr * 2);
+            using (var pen = new Pen(on ? Color.FromArgb(255, 190, 255, 205) : Color.FromArgb(255, 90, 92, 100), Math.Max(1f, unit * 0.025f)))
+                g.DrawEllipse(pen, c.X - rr, c.Y - rr, rr * 2, rr * 2);
         }
 
         static bool NeedsSymbolFont(string s)

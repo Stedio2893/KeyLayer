@@ -25,12 +25,13 @@ namespace KeyLayer
             { "BottomCenter", "In basso al centro" }, { "BottomLeft", "In basso a sinistra" }, { "BottomRight", "In basso a destra" },
             { "TopCenter", "In alto al centro" }, { "TopLeft", "In alto a sinistra" }, { "TopRight", "In alto a destra" },
             { "Center", "Al centro dello schermo" },
+            { "LeftCenter", "A sinistra al centro" }, { "RightCenter", "A destra al centro" },
         };
 
         readonly AppConfig cfg;
         readonly RemapEngine engine;
         readonly Action changed;
-        readonly List<KeyCap> keys;
+        List<KeyCap> keys;
         readonly IntPtr hkl;
         readonly float dpi;
 
@@ -43,9 +44,9 @@ namespace KeyLayer
         bool fitting, wideLayout;
         readonly Timer fitTimer = new Timer { Interval = 60 };
         Label lblSel, lblOpacity, lblScale, hint;
-        ComboBox cbTarget, cbToggle, cbPos, cbMode, cbProfile, cbProfKey, cbProfMode;
+        ComboBox cbTarget, cbToggle, cbPos, cbMode, cbProfile, cbProfKey, cbProfMode, cbKbd;
         const int OtherKey = -1;   // «Altro tasto…» in the switcher lists
-        CheckBox chCtrl, chShift, chAlt, chWin, chAuto, chSticky;
+        CheckBox chCtrl, chShift, chAlt, chWin, chAuto, chSticky, chBlock;
         RadioButton rbPlain, rbShift, rbCtrl;
         TextBox tbSeq, tbLabel;
         Button btAssign, btRemove, btCapture, btTest;
@@ -64,8 +65,7 @@ namespace KeyLayer
             this.changed = changed;
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX;
             hkl = Native.GetKeyboardLayout(0);
-            keys = KeyLayer.Layout.Build();
-            KeyLayer.Layout.Resolve(keys, hkl);
+            keys = KeyLayer.Layout.Build(cfg.KeyboardType, hkl);
 
             Text = "KeyLayer – Impostazioni";
             Font = new Font("Segoe UI", 9f);
@@ -414,6 +414,14 @@ namespace KeyLayer
                 cfg.DisableStickyKeys = chSticky.Checked;
                 changed();
             };
+            chBlock = new CheckBox { Text = "Con il layer attivo blocca i tasti non rimappati (in rosso nell'overlay)", AutoSize = true, Margin = new Padding(0, S(6), 0, 0) };
+            chBlock.CheckedChanged += delegate
+            {
+                if (loading) return;
+                cfg.BlockUnmapped = chBlock.Checked;
+                changed();
+                UpdateHint();
+            };
             cbPos = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(250) };
             for (int i = 0; i < Positions.GetLength(0); i++) cbPos.Items.Add(new Item(Positions[i, 0], Positions[i, 1]));
             cbPos.SelectedIndexChanged += delegate
@@ -421,6 +429,21 @@ namespace KeyLayer
                 if (loading) return;
                 var it = cbPos.SelectedItem as Item;
                 if (it != null) { cfg.Position = it.Code; changed(); }
+            };
+            cbKbd = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(250) };
+            for (int i = 0; i < KeyLayer.Layout.Types.GetLength(0); i++)
+                cbKbd.Items.Add(new Item(KeyLayer.Layout.Types[i, 0], KeyLayer.Layout.Types[i, 1]));
+            cbKbd.SelectedIndexChanged += delegate
+            {
+                if (loading) return;
+                var it = cbKbd.SelectedItem as Item;
+                if (it == null) return;
+                cfg.KeyboardType = it.Code;
+                changed();
+                // redraw the keyboard here too, with the new shape and labels
+                keys = KeyLayer.Layout.Build(cfg.KeyboardType, hkl);
+                kb.Keys = keys;
+                kb.Invalidate();
             };
             tbOpacity = new TrackBar { Minimum = 30, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Width = S(200), AutoSize = false, Height = S(30) };
             lblOpacity = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
@@ -454,6 +477,9 @@ namespace KeyLayer
             opt.RowCount++;
             AddRow(opt, "Modalità:", cbMode, null);
             AddRow(opt, "Posizione overlay:", cbPos, null);
+            AddRow(opt, "Tastiera disegnata:", cbKbd, null);
+            optTip.SetToolTip(cbKbd, "Forma (ISO europea o ANSI americana) e scritte dei tasti nell'overlay e qui sopra.\n" +
+                                     "Cambia solo il disegno: i tasti rimappati restano quelli fisici.");
             AddRow(opt, "Opacità overlay:", tbOpacity, lblOpacity);
             AddRow(opt, "Dimensione overlay:", tbScale, lblScale);
 
@@ -471,7 +497,9 @@ namespace KeyLayer
             AddRow(opt, "Mouse con layer attivo:", mouseRow, null);
             optTip.SetToolTip(nudMouse, "Mentre il layer è attivo il puntatore percorre solo una parte di ogni movimento,\n" +
                                         "come se il mouse avesse meno DPI. Penne e touch non vengono rallentati.");
-            foreach (CheckBox cb in new[] { chSticky, chAuto })
+            optTip.SetToolTip(chBlock, "Mentre il layer è attivo, i tasti che non sono rimappati non arrivano ai programmi e il layer resta attivo.\n" +
+                                       "Shift, Ctrl, Alt, Win e i tasti di attivazione funzionano sempre. Togli la spunta per farli funzionare normalmente.");
+            foreach (CheckBox cb in new[] { chBlock, chSticky, chAuto })
             {
                 opt.Controls.Add(cb, 0, opt.RowCount);
                 opt.SetColumnSpan(cb, 3);
@@ -529,6 +557,7 @@ namespace KeyLayer
             var seen = new HashSet<int>();
             AddTarget(seen, 0, "— Nessuno (disattiva il tasto) —");
             AddTarget(seen, KeyNames.LayerOff, "Esci dal layer  (come «i» in Vim)");
+            AddTarget(seen, KeyNames.MoveOverlay, "Sposta l'overlay  (sopra → destra → sotto → sinistra)");
             AddTarget(seen, 0x26, "↑  Freccia su");
             AddTarget(seen, 0x28, "↓  Freccia giù");
             AddTarget(seen, 0x25, "←  Freccia sinistra");
@@ -707,6 +736,8 @@ namespace KeyLayer
             SelectSwitcher(cbToggle, cfg.ToggleVk);
             LoadProfileSwitcher();
             foreach (object o in cbPos.Items) if (((Item)o).Code == cfg.Position) cbPos.SelectedItem = o;
+            foreach (object o in cbKbd.Items) if (((Item)o).Code == cfg.KeyboardType) cbKbd.SelectedItem = o;
+            if (cbKbd.SelectedItem == null) cbKbd.SelectedIndex = 0;
             if (cbPos.SelectedItem == null) cbPos.SelectedIndex = 0;
             tbOpacity.Value = Math.Max(tbOpacity.Minimum, Math.Min(tbOpacity.Maximum, cfg.Opacity));
             tbScale.Value = Math.Max(tbScale.Minimum, Math.Min(tbScale.Maximum, cfg.Scale));
@@ -715,6 +746,7 @@ namespace KeyLayer
             try { chAuto.Checked = Autostart.IsEnabled(); } catch (Exception) { }
             foreach (object o in cbMode.Items) if (((Item)o).Value == (int)cfg.Mode) cbMode.SelectedItem = o;
             chSticky.Checked = cfg.DisableStickyKeys;
+            chBlock.Checked = cfg.BlockUnmapped;
             nudMouse.Value = Math.Max(0, Math.Min(90, cfg.MouseSlowdown));
             loading = false;
         }
@@ -782,7 +814,7 @@ namespace KeyLayer
                                                               : "\nAttiva il profilo «" + owner.Name + "»: non si può rimappare.");
             }
 
-            if (has && m.IsSimple)
+            if (has && m.Steps.Length == 1 && (m.IsSimple || m.Mods == 0)) // a key, or a KeyLayer action alone (in the list too)
             {
                 SelectTarget(m.Vk);
                 chCtrl.Checked = (m.Mods & Mapping.ModCtrl) != 0;
@@ -957,14 +989,27 @@ namespace KeyLayer
             string key = AppConfig.ToggleName(cfg.ToggleVk);
             bool modifier = (cfg.ToggleVk >= 0xA0 && cfg.ToggleVk <= 0xA5) || cfg.ToggleVk == 0x5B || cfg.ToggleVk == 0x5C;
             string extra = cfg.Mode != ActivationMode.Hold ? ""
-                : modifier ? " In modalità «tieni premuto», se il primo tasto premuto non è rimappato, " + key +
+                : modifier && !cfg.BlockUnmapped ? " In modalità «tieni premuto», se il primo tasto premuto non è rimappato, " + key +
                              " funziona normalmente (es. per le maiuscole)."
+                : modifier ? " In modalità «tieni premuto» " + key + " non scrive le maiuscole: usa l'altro Shift."
                            : " In modalità «tieni premuto», un tocco breve di " + key + " da solo fa la sua funzione normale.";
+            string block = cfg.BlockUnmapped
+                ? " Con il layer attivo gli altri tasti sono bloccati (diventano rossi nell'overlay); Shift, Ctrl, Alt e Win funzionano."
+                : "";
             var others = cfg.ProfileGestures();
             string own = others.Count > 0 ? " Tasti propri dei profili: " + string.Join(", ", others) + "." : "";
             hint.Text = "Clicca un tasto sulla tastiera (oppure «Premi un tasto…») e scegli in cosa trasformarlo. " +
                         "I tasti rimappati sono in giallo e funzionano solo mentre il layer è attivo: " + cfg.GestureText() + "." +
-                        own + extra + " Le modifiche vengono salvate subito.";
+                        block + own + extra + " Le modifiche vengono salvate subito.";
+        }
+
+        /// <summary>The overlay was moved with the MoveOverlay key: show the new position in the list.</summary>
+        public void OnPositionChanged()
+        {
+            bool was = loading;
+            loading = true;
+            foreach (object o in cbPos.Items) if (((Item)o).Code == cfg.Position) cbPos.SelectedItem = o;
+            loading = was;
         }
 
         public void OnLayerChanged(bool active)

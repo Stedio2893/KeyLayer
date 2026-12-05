@@ -130,7 +130,7 @@ namespace KeyLayer
     /// <summary>Clickable keyboard used in the settings window.</summary>
     internal sealed class KeyboardView : Control
     {
-        public readonly System.Collections.Generic.List<KeyCap> Keys;
+        public System.Collections.Generic.List<KeyCap> Keys;   // replaced when the keyboard type changes (then Invalidate)
         public readonly RenderState State = new RenderState();
         public float Unit { get; private set; }
         public Action<int> KeyClicked;
