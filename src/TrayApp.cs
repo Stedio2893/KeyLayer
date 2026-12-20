@@ -150,22 +150,25 @@ namespace KeyLayer
             if (!cfg.Existed && !silent) ShowSettings();
             else if (!silent)
                 tray.ShowBalloonTip(4000, "KeyLayer è in esecuzione",
-                    Capitalize(cfg.GestureText()) + " per usare il layer" +
-                    (cfg.ProfileGestures().Count > 0 ? " (" + string.Join(", ", cfg.ProfileGestures()) + ")" : "") +
+                    "Per usare il layer: " + string.Join(", ", cfg.AllGestures()) +
                     ". Clic sull'icona per le impostazioni.", ToolTipIcon.Info);
         }
 
-        static string Capitalize(string s) { return s.Length == 0 ? s : char.ToUpper(s[0]) + s.Substring(1); }
-
-        /// <summary>The main switcher serves the selected profile; profiles with their own key get one more each.</summary>
+        /// <summary>
+        /// Layer 1 (index 0, it serves «Layer attivo» in the menu) and layer 2 each serve their own profile;
+        /// profiles with their own key (ini only) get one more each.
+        /// </summary>
         void ApplyEngineSettings()
         {
-            cfg.Remap.Remove(cfg.ToggleVk);
+            cfg.RemoveSwitcherMappings();
             var keys = new HashSet<int> { cfg.ToggleVk };
+            if (cfg.HasLayer2) keys.Add(cfg.Toggle2Vk);
             foreach (Profile p in cfg.Profiles) if (p.KeyVk != 0) keys.Add(p.KeyVk);
-            var list = new List<Switcher> { MakeSwitcher(cfg.ToggleVk, cfg.Mode, cfg.Active, keys) };
+            var list = new List<Switcher> { MakeSwitcher(cfg.ToggleVk, cfg.Mode, cfg.Layer1Profile, keys) };
+            if (cfg.HasLayer2) list.Add(MakeSwitcher(cfg.Toggle2Vk, cfg.Mode2, cfg.Layer2Profile, keys));
             foreach (Profile p in cfg.Profiles)
-                if (p.KeyVk != 0 && p.KeyVk != cfg.ToggleVk) list.Add(MakeSwitcher(p.KeyVk, p.KeyMode, p, keys));
+                if (p.KeyVk != 0 && p.KeyVk != cfg.ToggleVk && !(cfg.HasLayer2 && p.KeyVk == cfg.Toggle2Vk))
+                    list.Add(MakeSwitcher(p.KeyVk, p.KeyMode, p, keys));
             engine.DoubleTapMs = cfg.DoubleTapMs;
             engine.BlockUnmapped = cfg.BlockUnmapped;
             engine.MouseSlowdownPercent = cfg.MouseSlowdown; // also re-arms the slowdown after a failure
@@ -180,12 +183,10 @@ namespace KeyLayer
             return new Switcher { Vk = vk, Mode = mode, Profile = p.Name, Map = map };
         }
 
-        /// <summary>"tocca due volte Shift destro · Vim: tieni premuto F9"</summary>
+        /// <summary>"Personale: tocca due volte Shift destro · Vim: tieni premuto F9"</summary>
         string AllGestures()
         {
-            var l = cfg.ProfileGestures();
-            l.Insert(0, cfg.GestureText());
-            return string.Join(" · ", l);
+            return string.Join(" · ", cfg.AllGestures());
         }
 
         void ApplyStickyKeys()
@@ -214,13 +215,13 @@ namespace KeyLayer
             miProfile.DropDownItems.Add("(caricamento)");
             miProfile.DropDownOpening += delegate
             {
+                // one list of profiles per layer key: «Invio (layer 1)» then «Bloc Maiusc (layer 2)»
                 miProfile.DropDownItems.Clear();
-                foreach (Profile p in cfg.Profiles)
+                AddProfileChoices(miProfile, 1, AppConfig.ToggleName(cfg.ToggleVk), cfg.Layer1Profile);
+                if (cfg.HasLayer2)
                 {
-                    string name = p.Name;
-                    var it = new ToolStripMenuItem(name, null, delegate { SwitchProfile(name); });
-                    it.Checked = p == cfg.Active;
-                    miProfile.DropDownItems.Add(it);
+                    miProfile.DropDownItems.Add(new ToolStripSeparator());
+                    AddProfileChoices(miProfile, 2, AppConfig.ToggleName(cfg.Toggle2Vk), cfg.Layer2Profile);
                 }
             };
             var miFolder = new ToolStripMenuItem("Apri cartella del programma", null, delegate
@@ -232,22 +233,36 @@ namespace KeyLayer
             return menu;
         }
 
-        void SwitchProfile(string name)
+        void AddProfileChoices(ToolStripMenuItem menu, int layer, string keyName, Profile current)
         {
-            cfg.ActiveProfileName = name;
+            menu.DropDownItems.Add(new ToolStripMenuItem(keyName + " (layer " + layer + ")") { Enabled = false });
+            foreach (Profile p in cfg.Profiles)
+            {
+                string name = p.Name;
+                var it = new ToolStripMenuItem("   " + name, null, delegate { SwitchProfile(layer, name); });
+                it.Checked = p == current;
+                menu.DropDownItems.Add(it);
+            }
+        }
+
+        /// <summary>From the tray menu: the profile a layer key activates.</summary>
+        void SwitchProfile(int layer, string name)
+        {
+            if (layer == 2) cfg.Toggle2ProfileName = name;
+            else cfg.ToggleProfileName = name;
             ApplyConfig();
-            if (settings != null && !settings.IsDisposed) settings.OnProfileChanged();
+            if (settings != null && !settings.IsDisposed) settings.OnLayerProfilesChanged();
         }
 
         void UpdateTrayText()
         {
             string state = !engine.Enabled ? "sospeso" : engine.Active ? "layer ATTIVO" : AllGestures();
-            string t = "KeyLayer – " + (engine.Active ? engine.ActiveProfile : cfg.Active.Name) + " – " + state;
+            string t = "KeyLayer – " + (engine.Active ? engine.ActiveProfile + " – " + state : state);
             tray.Text = t.Length > 63 ? t.Substring(0, 63) : t;
             tray.Icon = !engine.Enabled ? icoPaused : engine.Active ? icoActive : icoIdle;
             if (miLayer != null)
             {
-                miLayer.Text = "Layer attivo  (" + cfg.Active.Name + ": " + cfg.GestureText() + ")";
+                miLayer.Text = "Layer attivo  (" + cfg.Layer1Profile.Name + ": " + cfg.GestureText() + ")";
                 miLayer.Checked = engine.Active;
                 miLayer.Enabled = engine.Enabled;
             }
@@ -384,7 +399,7 @@ namespace KeyLayer
                 LayerActive = true,
                 Hkl = overlayHkl,
                 Variant = variant,
-                ProfileName = engine.ActiveProfile ?? cfg.Active.Name,
+                ProfileName = engine.ActiveProfile ?? cfg.Layer1Profile.Name,
                 Rejected = RejectedKeys(),
                 CapsLed = capsAtActivation,
             };

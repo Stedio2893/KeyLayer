@@ -87,12 +87,18 @@ namespace KeyLayer
         public const string DefaultProfileName = "Personale";
 
         public readonly List<Profile> Profiles = new List<Profile>();
+        /// <summary>The profile shown (and edited) in the settings window. It does not decide what the keys activate.</summary>
         public string ActiveProfileName = DefaultProfileName;
         public int Opacity = 90;          // %
         public int Scale = 100;           // %
         public string Position = "Auto";
+        // Layer 1: always set. Layer 2: optional (0 = none). Each key activates its own profile.
         public int ToggleVk = 0xA1;       // right Shift
         public ActivationMode Mode = ActivationMode.DoubleTap;
+        public string ToggleProfileName;  // null = the profile shown in the settings (files from before 1.4)
+        public int Toggle2Vk;
+        public ActivationMode Mode2 = ActivationMode.Hold;
+        public string Toggle2ProfileName;
         public int DoubleTapMs = 400;
         public bool DisableStickyKeys = true;
         public int MouseSlowdown = 50;    // % slower pointer while the layer is on (0 = off)
@@ -118,6 +124,43 @@ namespace KeyLayer
         /// <summary>Remappings of the active profile.</summary>
         public Dictionary<int, Mapping> Remap { get { return Active.Remap; } }
 
+        /// <summary>The profile activated by the layer 1 key.</summary>
+        public Profile Layer1Profile
+        {
+            get { return (ToggleProfileName != null ? Find(ToggleProfileName) : null) ?? Active; }
+        }
+
+        /// <summary>The profile activated by the layer 2 key (meaningful only when Toggle2Vk != 0).</summary>
+        public Profile Layer2Profile
+        {
+            get { return (Toggle2ProfileName != null ? Find(Toggle2ProfileName) : null) ?? Active; }
+        }
+
+        /// <summary>Is there a working layer 2 key?</summary>
+        public bool HasLayer2 { get { return Toggle2Vk != 0 && Toggle2Vk != ToggleVk; } }
+
+        /// <summary>Renames a profile, and the layer keys follow it.</summary>
+        public void RenameProfile(Profile p, string name)
+        {
+            string old = p.Name;
+            p.Name = name;
+            if (string.Equals(ToggleProfileName, old, StringComparison.OrdinalIgnoreCase)) ToggleProfileName = name;
+            if (string.Equals(Toggle2ProfileName, old, StringComparison.OrdinalIgnoreCase)) Toggle2ProfileName = name;
+            if (string.Equals(ActiveProfileName, old, StringComparison.OrdinalIgnoreCase)) ActiveProfileName = name;
+        }
+
+        /// <summary>Deletes a profile (never the last one); a layer key that used it moves to the first profile left.</summary>
+        public void RemoveProfile(Profile p)
+        {
+            if (Profiles.Count <= 1) return;
+            Profile l1 = Layer1Profile, l2 = Layer2Profile;
+            Profiles.Remove(p);
+            Profile first = Profiles[0];
+            ToggleProfileName = (l1 == p ? first : l1).Name;
+            Toggle2ProfileName = (l2 == p ? first : l2).Name;
+            if (Find(ActiveProfileName) == null) ActiveProfileName = first.Name;
+        }
+
         public Profile Find(string name)
         {
             foreach (Profile p in Profiles)
@@ -130,6 +173,7 @@ namespace KeyLayer
         {
             Profile fresh = ProfileTemplates.Build(templateName);
             fresh.Remap.Remove(ToggleVk);
+            if (Toggle2Vk != 0) fresh.Remap.Remove(Toggle2Vk);
             Profile existing = Find(templateName);
             if (existing != null)
             {
@@ -169,7 +213,17 @@ namespace KeyLayer
         {
             var l = new List<string>();
             foreach (Profile p in Profiles)
-                if (p.KeyVk != 0 && p.KeyVk != ToggleVk) l.Add(p.Name + ": " + GestureText(p.KeyVk, p.KeyMode));
+                if (p.KeyVk != 0 && p.KeyVk != ToggleVk && !(HasLayer2 && p.KeyVk == Toggle2Vk))
+                    l.Add(p.Name + ": " + GestureText(p.KeyVk, p.KeyMode));
+            return l;
+        }
+
+        /// <summary>Every way to switch a layer on, e.g. "ProfWASD: tieni premuto Invio", "Personale: tieni premuto Bloc Maiusc".</summary>
+        public List<string> AllGestures()
+        {
+            var l = new List<string> { Layer1Profile.Name + ": " + GestureText() };
+            if (HasLayer2) l.Add(Layer2Profile.Name + ": " + GestureText(Toggle2Vk, Mode2));
+            l.AddRange(ProfileGestures());
             return l;
         }
 
@@ -217,6 +271,7 @@ namespace KeyLayer
                 case 0x13: return "Pausa";
                 case 0x14: return "Bloc Maiusc";
                 case 0x2D: return "Ins";
+                case 0x0D: return "Invio";
             }
             return KeyNames.Name(vk);
         }
@@ -224,15 +279,26 @@ namespace KeyLayer
         /// <summary>Profile (other than the one given) whose own switcher is vk, or null.</summary>
         public Profile SwitcherOwner(int vk, Profile except)
         {
+            if (vk == 0) return null;
             foreach (Profile p in Profiles)
                 if (p != except && p.KeyVk == vk) return p;
             return null;
         }
 
-        /// <summary>Is vk a switcher (main or of any profile)? Switchers cannot be remapped.</summary>
+        /// <summary>Is vk a switcher (layer 1, layer 2 or a profile's own key)? Switchers cannot be remapped.</summary>
         public bool IsSwitcher(int vk)
         {
-            return vk == ToggleVk || SwitcherOwner(vk, null) != null;
+            return vk != 0 && (vk == ToggleVk || vk == Toggle2Vk || SwitcherOwner(vk, null) != null);
+        }
+
+        /// <summary>The layer keys are never remapped, in any profile.</summary>
+        public void RemoveSwitcherMappings()
+        {
+            foreach (Profile p in Profiles)
+            {
+                p.Remap.Remove(ToggleVk);
+                if (Toggle2Vk != 0) p.Remap.Remove(Toggle2Vk);
+            }
         }
 
         static bool TryParseMode(string val, out ActivationMode m)
@@ -264,9 +330,11 @@ namespace KeyLayer
                 Profile first = ProfileTemplates.Build(ProfileTemplates.Ijkl);
                 first.Name = DefaultProfileName;
                 c.Profiles.Add(first);
+                c.ToggleProfileName = c.Toggle2ProfileName = DefaultProfileName;
                 return c;
             }
             c.Existed = true;
+            bool layer2Set = false;
             string section = "";
             Profile current = null;
             foreach (string raw in File.ReadAllLines(FilePath, Encoding.UTF8))
@@ -306,8 +374,19 @@ namespace KeyLayer
                         case "disablestickykeys": c.DisableStickyKeys = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
                         case "togglekey":
                             int t;
-                            if (KeyNames.TryParse(val, out t) && t != 0) c.ToggleVk = t;
+                            if (KeyNames.TryParse(val, out t) && t > 0 && t < 0x100) c.ToggleVk = t;
                             break;
+                        case "toggleprofile": c.ToggleProfileName = val; break;
+                        case "togglekey2":
+                            int t2;
+                            c.Toggle2Vk = KeyNames.TryParse(val, out t2) && t2 > 0 && t2 < 0x100 ? t2 : 0;
+                            layer2Set = true;
+                            break;
+                        case "activationmode2":
+                            ActivationMode am2;
+                            c.Mode2 = TryParseMode(val, out am2) ? am2 : ActivationMode.Hold;
+                            break;
+                        case "toggleprofile2": c.Toggle2ProfileName = val; break;
                     }
                 }
                 else if (current != null && key.StartsWith("@"))
@@ -332,12 +411,30 @@ namespace KeyLayer
                 }
             }
             if (c.Profiles.Count == 0) c.Profiles.Add(new Profile(DefaultProfileName));
-            foreach (Profile p in c.Profiles) p.Remap.Remove(c.ToggleVk);
-            // one key, one switcher: the main key wins, then the first profile that claims it
+            if (c.Find(c.ActiveProfileName) == null) c.ActiveProfileName = c.Profiles[0].Name;
+            // Before 1.4 the main key served the profile selected in the settings.
+            if (c.ToggleProfileName == null || c.Find(c.ToggleProfileName) == null) c.ToggleProfileName = c.ActiveProfileName;
+            if (c.Toggle2Vk == c.ToggleVk) c.Toggle2Vk = 0;
+            // Before 1.4 a second key was a profile's own key («Tasto proprio»): the first one becomes the layer 2 key.
+            if (!layer2Set)
+                foreach (Profile p in c.Profiles)
+                    if (p.KeyVk != 0 && p.KeyVk != c.ToggleVk)
+                    {
+                        c.Toggle2Vk = p.KeyVk;
+                        c.Mode2 = p.KeyMode;
+                        c.Toggle2ProfileName = p.Name;
+                        p.KeyVk = 0;
+                        break;
+                    }
+            if (c.Toggle2ProfileName == null || c.Find(c.Toggle2ProfileName) == null) c.Toggle2ProfileName = c.Profiles[0].Name;
+            c.ToggleProfileName = c.Find(c.ToggleProfileName).Name;   // the spelling of the profile's own name
+            c.Toggle2ProfileName = c.Find(c.Toggle2ProfileName).Name;
+            c.RemoveSwitcherMappings();
+            // one key, one switcher: the layer keys win, then the first profile that claims it
             var claimed = new HashSet<int> { c.ToggleVk };
+            if (c.Toggle2Vk != 0) claimed.Add(c.Toggle2Vk);
             foreach (Profile p in c.Profiles)
                 if (p.KeyVk != 0 && !claimed.Add(p.KeyVk)) p.KeyVk = 0;
-            if (c.Find(c.ActiveProfileName) == null) c.ActiveProfileName = c.Profiles[0].Name;
             return c;
         }
 
@@ -364,10 +461,16 @@ namespace KeyLayer
             sb.AppendLine(";       CapsLock, VolumeUp, VolumeDown, VolumeMute, MediaPlayPause, MediaNext, MediaPrev, OEM_1..OEM_102, VK_xx");
             sb.AppendLine();
             sb.AppendLine("[Settings]");
+            sb.AppendLine("; Profile: il profilo mostrato nelle impostazioni");
             sb.AppendLine("Profile=" + Active.Name);
+            sb.AppendLine("; Layer 1: tasto, modalita' (DoubleTap | Hold | SingleTap) e profilo che attiva");
             sb.AppendLine("ToggleKey=" + KeyNames.Name(ToggleVk));
-            sb.AppendLine("; ActivationMode: DoubleTap | Hold | SingleTap");
             sb.AppendLine("ActivationMode=" + Mode);
+            sb.AppendLine("ToggleProfile=" + Layer1Profile.Name);
+            sb.AppendLine("; Layer 2 (facoltativo, ToggleKey2=None per non usarlo): un secondo tasto con il suo profilo");
+            sb.AppendLine("ToggleKey2=" + (Toggle2Vk != 0 ? KeyNames.Name(Toggle2Vk) : "None"));
+            sb.AppendLine("ActivationMode2=" + Mode2);
+            sb.AppendLine("ToggleProfile2=" + Layer2Profile.Name);
             sb.AppendLine("DoubleTapMs=" + DoubleTapMs);
             sb.AppendLine("DisableStickyKeys=" + (DisableStickyKeys ? "1" : "0"));
             sb.AppendLine("; MouseSlowdown: puntatore piu' lento del N% mentre il layer e' attivo (0 = velocita' normale)");

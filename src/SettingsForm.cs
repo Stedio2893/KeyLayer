@@ -44,7 +44,7 @@ namespace KeyLayer
         bool fitting, wideLayout;
         readonly Timer fitTimer = new Timer { Interval = 60 };
         Label lblSel, lblOpacity, lblScale, hint;
-        ComboBox cbTarget, cbToggle, cbPos, cbMode, cbProfile, cbProfKey, cbProfMode, cbKbd;
+        ComboBox cbTarget, cbToggle, cbToggle2, cbPos, cbMode, cbMode2, cbProfile, cbProf1, cbProf2, cbKbd;
         const int OtherKey = -1;   // «Altro tasto…» in the switcher lists
         CheckBox chCtrl, chShift, chAlt, chWin, chAuto, chSticky, chBlock;
         RadioButton rbPlain, rbShift, rbCtrl;
@@ -278,34 +278,9 @@ namespace KeyLayer
                 cfg.Remap.Clear(); Changed(); SelectKey(selected);
             }));
             left.Controls.Add(pb);
-
-            // the profile's own switcher
-            var pk = Flow(FlowDirection.LeftToRight);
-            pk.Margin = new Padding(0, S(4), 0, 0);
-            pk.Controls.Add(new Label { AutoSize = true, Text = "Tasto proprio:", Margin = new Padding(0, S(7), S(4), 0) });
-            cbProfKey = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(118), MaxDropDownItems = 20, Margin = new Padding(0, S(3), S(6), 0) };
-            FillSwitcherChoices(cbProfKey, true);
-            cbProfKey.SelectionChangeCommitted += delegate { OnProfileKeyChosen(); };
-            pk.Controls.Add(cbProfKey);
-            cbProfMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(112), Margin = new Padding(0, S(3), 0, 0) };
-            foreach (ActivationMode m in new[] { ActivationMode.Hold, ActivationMode.DoubleTap, ActivationMode.SingleTap })
-                cbProfMode.Items.Add(new Item((int)m, AppConfig.ModeShortName(m)));
-            cbProfMode.SelectionChangeCommitted += delegate
-            {
-                var it = cbProfMode.SelectedItem as Item;
-                if (it == null) return;
-                cfg.Active.KeyMode = (ActivationMode)it.Value;
-                Changed();
-                UpdateHint();
-            };
-            pk.Controls.Add(cbProfMode);
             var tip = new ToolTip();
-            const string profKeyTip = "Attiva direttamente questo profilo con un suo tasto (es. F9), qualunque sia il profilo selezionato.\n" +
-                                      "«Tieni premuto»: il layer resta attivo finché tieni premuto il tasto.\n" +
-                                      "«Doppio tocco»: due tocchi rapidi lo accendono, altri due lo spengono.";
-            tip.SetToolTip(cbProfKey, profKeyTip);
-            tip.SetToolTip(cbProfMode, profKeyTip);
-            left.Controls.Add(pk);
+            tip.SetToolTip(cbProfile, "Il profilo che stai modificando qui sotto.\n" +
+                                      "Quale profilo attiva ciascun tasto si sceglie in Opzioni (Layer 1 e Layer 2).");
 
             list = new ListView
             {
@@ -386,27 +361,13 @@ namespace KeyLayer
 
             // --- Options ---
             var opt = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
-            cbToggle = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(200), MaxDropDownItems = 20 };
-            FillSwitcherChoices(cbToggle, false);
-            cbToggle.SelectionChangeCommitted += delegate
-            {
-                var it = cbToggle.SelectedItem as Item;
-                if (it == null) return;
-                if (it.Value == OtherKey) CaptureSwitcher(SetMainSwitcher, delegate { SelectSwitcher(cbToggle, cfg.ToggleVk); });
-                else SetMainSwitcher(it.Value);
-            };
-            cbMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(250) };
-            foreach (ActivationMode m in new[] { ActivationMode.DoubleTap, ActivationMode.Hold, ActivationMode.SingleTap })
-                cbMode.Items.Add(new Item((int)m, AppConfig.ModeName(m)));
-            cbMode.SelectedIndexChanged += delegate
-            {
-                if (loading) return;
-                var it = cbMode.SelectedItem as Item;
-                if (it == null) return;
-                cfg.Mode = (ActivationMode)it.Value;
-                changed();
-                UpdateHint();
-            };
+            // the two layer keys: key + gesture, and the profile each one switches on
+            cbToggle = SwitcherCombo(false, 1);
+            cbToggle2 = SwitcherCombo(true, 2);
+            cbMode = ModeCombo(1);
+            cbMode2 = ModeCombo(2);
+            cbProf1 = LayerProfileCombo(1);
+            cbProf2 = LayerProfileCombo(2);
             chSticky = new CheckBox { Text = "Disattiva «Tasti permanenti» mentre KeyLayer è attivo", AutoSize = true, Margin = new Padding(0, S(6), 0, 0) };
             chSticky.CheckedChanged += delegate
             {
@@ -470,12 +431,16 @@ namespace KeyLayer
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "KeyLayer", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             };
 
-            AddRow(opt, "Tasto di attivazione:", cbToggle, null);
-            var note = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Text = "attiva il profilo selezionato", Margin = new Padding(0, 0, 0, S(4)) };
-            opt.Controls.Add(note, 1, opt.RowCount);
-            opt.SetColumnSpan(note, 2);
-            opt.RowCount++;
-            AddRow(opt, "Modalità:", cbMode, null);
+            AddRow(opt, "Layer 1 – tasto:", KeyRow(cbToggle, cbMode), null);
+            AddRow(opt, "Layer 1 – profilo:", cbProf1, null);
+            AddRow(opt, "Layer 2 – tasto:", KeyRow(cbToggle2, cbMode2), null);
+            AddRow(opt, "Layer 2 – profilo:", cbProf2, null);
+            const string layerTip = "Ogni tasto attiva il suo profilo, qualunque sia il profilo che stai modificando.\n" +
+                                    "Un solo layer è attivo alla volta: il tasto dell'altro layer passa al suo profilo.\n" +
+                                    "«Tieni premuto»: il layer resta attivo finché tieni premuto il tasto.\n" +
+                                    "«Doppio tocco»: due tocchi rapidi lo accendono, altri due lo spengono.";
+            foreach (Control c in new Control[] { cbToggle, cbToggle2, cbMode, cbMode2, cbProf1, cbProf2 })
+                optTip.SetToolTip(c, layerTip);
             AddRow(opt, "Posizione overlay:", cbPos, null);
             AddRow(opt, "Tastiera disegnata:", cbKbd, null);
             optTip.SetToolTip(cbKbd, "Forma (ISO europea o ANSI americana) e scritte dei tasti nell'overlay e qui sopra.\n" +
@@ -615,7 +580,64 @@ namespace KeyLayer
             cbTarget.SelectedItem = added;
         }
 
-        // ---------------------------------------------------------------- switchers
+        // ---------------------------------------------------------------- switchers (layer 1 and layer 2)
+
+        int LayerVk(int layer) { return layer == 2 ? cfg.Toggle2Vk : cfg.ToggleVk; }
+
+        ComboBox SwitcherCombo(bool withNone, int layer)
+        {
+            var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(140), MaxDropDownItems = 20, Margin = new Padding(0, 0, S(6), 0) };
+            FillSwitcherChoices(cb, withNone);
+            cb.SelectionChangeCommitted += delegate
+            {
+                var it = cb.SelectedItem as Item;
+                if (it == null) return;
+                if (it.Value == OtherKey)
+                    CaptureSwitcher(delegate (int vk) { SetLayerKey(layer, vk); }, delegate { SelectSwitcher(cb, LayerVk(layer)); });
+                else SetLayerKey(layer, it.Value);
+            };
+            return cb;
+        }
+
+        ComboBox ModeCombo(int layer)
+        {
+            var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(120), Margin = Padding.Empty };
+            foreach (ActivationMode m in new[] { ActivationMode.DoubleTap, ActivationMode.Hold, ActivationMode.SingleTap })
+                cb.Items.Add(new Item((int)m, AppConfig.ModeShortName(m)));
+            cb.SelectedIndexChanged += delegate
+            {
+                if (loading) return;
+                var it = cb.SelectedItem as Item;
+                if (it == null) return;
+                if (layer == 2) cfg.Mode2 = (ActivationMode)it.Value;
+                else cfg.Mode = (ActivationMode)it.Value;
+                changed();
+                UpdateHint();
+            };
+            return cb;
+        }
+
+        ComboBox LayerProfileCombo(int layer)
+        {
+            var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(266) };
+            cb.SelectedIndexChanged += delegate
+            {
+                if (loading || cb.SelectedItem == null) return;
+                if (layer == 2) cfg.Toggle2ProfileName = cb.SelectedItem.ToString();
+                else cfg.ToggleProfileName = cb.SelectedItem.ToString();
+                changed();
+                UpdateHint();
+            };
+            return cb;
+        }
+
+        Control KeyRow(ComboBox key, ComboBox mode)
+        {
+            var f = Flow(FlowDirection.LeftToRight);
+            f.Controls.Add(key);
+            f.Controls.Add(mode);
+            return f;
+        }
 
         void FillSwitcherChoices(ComboBox cb, bool withNone)
         {
@@ -642,7 +664,7 @@ namespace KeyLayer
         {
             hint.Text = "Premi ora il tasto da usare per attivare il layer (per esempio un tasto funzione)…";
             hint.ForeColor = Color.DarkOrange;
-            cbToggle.Enabled = cbProfKey.Enabled = false;
+            cbToggle.Enabled = cbToggle2.Enabled = false;
             engine.BeginCapture(delegate (int vk)
             {
                 try
@@ -650,7 +672,7 @@ namespace KeyLayer
                     BeginInvoke(new Action(delegate
                     {
                         hint.ForeColor = SystemColors.ControlText;
-                        cbToggle.Enabled = cbProfKey.Enabled = true;
+                        cbToggle.Enabled = cbToggle2.Enabled = true;
                         UpdateHint();
                         if (vk == 0x1B) cancel(); // Esc: cancelled
                         else apply(vk);
@@ -660,19 +682,21 @@ namespace KeyLayer
             });
         }
 
-        /// <summary>Is vk free to become a switcher (for a profile, or the main one when p is null)? Asks about odd choices.</summary>
-        bool CanUseAsSwitcher(int vk, Profile p)
+        /// <summary>Is vk free to become the key of this layer? Asks about odd choices and about mappings that will go.</summary>
+        bool CanUseAsSwitcher(int vk, int layer)
         {
             string name = AppConfig.ToggleName(vk);
-            if (p != null && vk == cfg.ToggleVk)
+            int other = LayerVk(layer == 2 ? 1 : 2);
+            if (vk == other)
             {
-                MessageBox.Show(this, "«" + name + "» è già il tasto di attivazione principale.", "KeyLayer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "«" + name + "» è già il tasto del layer " + (layer == 2 ? 1 : 2) + ".", "KeyLayer", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
-            Profile owner = cfg.SwitcherOwner(vk, p);
+            Profile owner = cfg.SwitcherOwner(vk, null);
             if (owner != null)
             {
-                MessageBox.Show(this, "«" + name + "» è già il tasto proprio del profilo «" + owner.Name + "».", "KeyLayer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "«" + name + "» è già il tasto proprio del profilo «" + owner.Name + "» (impostato nel file ini).",
+                    "KeyLayer", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
             bool typing = (vk >= 0x30 && vk <= 0x5A) || vk == 0x20 || vk == 0x0D || vk == 0x08 || vk == 0x09 ||
@@ -682,59 +706,60 @@ namespace KeyLayer
             {
                 string why = typing ? "si usa per scrivere o per spostarsi nel testo"
                                     : "si usa spesso per le scorciatoie (su tastiera italiana AltGr serve anche per @ # [ ])";
-                return MessageBox.Show(this, "«" + name + "» " + why + ": usarlo per attivare il layer può dare fastidio.\n\nUsarlo comunque?",
-                    "KeyLayer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+                if (MessageBox.Show(this, "«" + name + "» " + why + ": usarlo per attivare il layer può dare fastidio.\n\nUsarlo comunque?",
+                        "KeyLayer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
             }
+            // a layer key is never remapped: say which profiles lose a mapping of it
+            var users = cfg.Profiles.Where(p => p.Remap.ContainsKey(vk)).Select(p => "«" + p.Name + "»").ToList();
+            if (users.Count > 0)
+                return MessageBox.Show(this, "«" + name + "» è rimappato nei profili " + string.Join(", ", users) +
+                    ". Un tasto di attivazione non si può rimappare: quelle rimappature verranno rimosse.\n\nContinuare?",
+                    "KeyLayer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
             return true;
         }
 
-        void SetMainSwitcher(int vk)
+        void SetLayerKey(int layer, int vk)
         {
-            if (vk != cfg.ToggleVk && !CanUseAsSwitcher(vk, null)) { SelectSwitcher(cbToggle, cfg.ToggleVk); return; }
-            cfg.ToggleVk = vk;
-            cfg.Remap.Remove(vk);
-            kb.State.ToggleVk = vk;
-            SelectSwitcher(cbToggle, vk);
+            ComboBox cb = layer == 2 ? cbToggle2 : cbToggle;
+            if (vk != LayerVk(layer) && vk != 0 && !CanUseAsSwitcher(vk, layer)) { SelectSwitcher(cb, LayerVk(layer)); return; }
+            if (layer == 2) cfg.Toggle2Vk = vk;
+            else if (vk != 0) { cfg.ToggleVk = vk; kb.State.ToggleVk = vk; }
+            cfg.RemoveSwitcherMappings();
+            LoadLayerOptions();
             Changed();
             SelectKey(selected);
             UpdateHint();
         }
 
-        void OnProfileKeyChosen()
+        /// <summary>Keys, gestures and profiles of the two layers, as in the configuration.</summary>
+        void LoadLayerOptions()
         {
-            var it = cbProfKey.SelectedItem as Item;
-            if (it == null) return;
-            if (it.Value == OtherKey) CaptureSwitcher(SetProfileSwitcher, LoadProfileSwitcher);
-            else SetProfileSwitcher(it.Value);
-        }
-
-        void SetProfileSwitcher(int vk)
-        {
-            Profile p = cfg.Active;
-            if (vk != 0 && vk != p.KeyVk && !CanUseAsSwitcher(vk, p)) { LoadProfileSwitcher(); return; }
-            p.KeyVk = vk;
-            LoadProfileSwitcher();
-            Changed();
-            SelectKey(selected);
-            UpdateHint();
-        }
-
-        void LoadProfileSwitcher()
-        {
-            Profile p = cfg.Active;
-            SelectSwitcher(cbProfKey, p.KeyVk);
             bool was = loading;
             loading = true;
-            foreach (object o in cbProfMode.Items) if (((Item)o).Value == (int)p.KeyMode) cbProfMode.SelectedItem = o;
+            SelectSwitcher(cbToggle, cfg.ToggleVk);
+            SelectSwitcher(cbToggle2, cfg.Toggle2Vk);
+            foreach (object o in cbMode.Items) if (((Item)o).Value == (int)cfg.Mode) cbMode.SelectedItem = o;
+            foreach (object o in cbMode2.Items) if (((Item)o).Value == (int)cfg.Mode2) cbMode2.SelectedItem = o;
+            cbProf1.Items.Clear();
+            cbProf2.Items.Clear();
+            foreach (Profile p in cfg.Profiles) { cbProf1.Items.Add(p.Name); cbProf2.Items.Add(p.Name); }
+            cbProf1.SelectedItem = cfg.Layer1Profile.Name;
+            cbProf2.SelectedItem = cfg.Layer2Profile.Name;
+            cbMode2.Enabled = cbProf2.Enabled = cfg.Toggle2Vk != 0;
             loading = was;
-            cbProfMode.Enabled = p.KeyVk != 0;
+        }
+
+        /// <summary>The profile of a layer key was changed from the tray menu.</summary>
+        public void OnLayerProfilesChanged()
+        {
+            LoadLayerOptions();
+            UpdateHint();
         }
 
         void LoadOptions()
         {
             loading = true;
-            SelectSwitcher(cbToggle, cfg.ToggleVk);
-            LoadProfileSwitcher();
+            LoadLayerOptions();
             foreach (object o in cbPos.Items) if (((Item)o).Code == cfg.Position) cbPos.SelectedItem = o;
             foreach (object o in cbKbd.Items) if (((Item)o).Code == cfg.KeyboardType) cbKbd.SelectedItem = o;
             if (cbKbd.SelectedItem == null) cbKbd.SelectedIndex = 0;
@@ -744,7 +769,6 @@ namespace KeyLayer
             lblOpacity.Text = tbOpacity.Value + " %";
             lblScale.Text = tbScale.Value + " %";
             try { chAuto.Checked = Autostart.IsEnabled(); } catch (Exception) { }
-            foreach (object o in cbMode.Items) if (((Item)o).Value == (int)cfg.Mode) cbMode.SelectedItem = o;
             chSticky.Checked = cfg.DisableStickyKeys;
             chBlock.Checked = cfg.BlockUnmapped;
             nudMouse.Value = Math.Max(0, Math.Min(90, cfg.MouseSlowdown));
@@ -808,10 +832,15 @@ namespace KeyLayer
                 lblSel.Text = "Nessun tasto selezionato";
             else
             {
-                Profile owner = vk == cfg.ToggleVk ? null : cfg.SwitcherOwner(vk, null);
-                lblSel.Text = "Tasto:  " + KeyNames.SourceLabel(CurKey, hkl) + "   (" + KeyNames.SourceName(CurKey) + ")" +
-                              (!isToggle ? "" : owner == null ? "\nÈ il tasto di attivazione: non si può rimappare."
-                                                              : "\nAttiva il profilo «" + owner.Name + "»: non si può rimappare.");
+                string why = "";
+                if (isToggle)
+                {
+                    int layer = vk == cfg.ToggleVk ? 1 : vk == cfg.Toggle2Vk ? 2 : 0;
+                    Profile owner = layer == 1 ? cfg.Layer1Profile : layer == 2 ? cfg.Layer2Profile : cfg.SwitcherOwner(vk, null);
+                    why = "\n" + (layer != 0 ? "È il tasto del layer " + layer + " (profilo «" : "Attiva il profilo «") +
+                          (owner != null ? owner.Name : "") + (layer != 0 ? "»)" : "»") + ": non si può rimappare.";
+                }
+                lblSel.Text = "Tasto:  " + KeyNames.SourceLabel(CurKey, hkl) + "   (" + KeyNames.SourceName(CurKey) + ")" + why;
             }
 
             if (has && m.Steps.Length == 1 && (m.IsSimple || m.Mods == 0)) // a key, or a KeyLayer action alone (in the list too)
@@ -896,7 +925,7 @@ namespace KeyLayer
                 DialogResult r = MessageBox.Show(this,
                     "Il profilo «" + name + "» esiste già.\n\n" +
                     "Sì: ripristina la versione originale (le tue modifiche a quel profilo andranno perse)\n" +
-                    "No: attivalo così com'è",
+                    "No: aprilo così com'è",
                     "KeyLayer", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (r == DialogResult.Cancel) return;
                 if (r == DialogResult.No) { cfg.ActiveProfileName = cfg.Find(name).Name; OnProfileChanged(); changed(); return; }
@@ -921,8 +950,7 @@ namespace KeyLayer
             Profile p = cfg.Active;
             string name = AskName("Rinomina profilo", p.Name);
             if (name == null || name == p.Name) return;
-            p.Name = name;
-            cfg.ActiveProfileName = name;
+            cfg.RenameProfile(p, name);
             OnProfileChanged();
             changed();
         }
@@ -937,17 +965,17 @@ namespace KeyLayer
             Profile p = cfg.Active;
             if (MessageBox.Show(this, "Eliminare il profilo «" + p.Name + "» e tutte le sue rimappature?", "KeyLayer",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            cfg.Profiles.Remove(p);
+            cfg.RemoveProfile(p);
             cfg.ActiveProfileName = cfg.Profiles[0].Name;
             OnProfileChanged();
             changed();
         }
 
-        /// <summary>The active profile changed (here or from the tray menu): reload everything that shows it.</summary>
-        public void OnProfileChanged()
+        /// <summary>The profile shown here changed, or a profile was added / renamed / deleted: reload everything that shows it.</summary>
+        void OnProfileChanged()
         {
             RefreshProfiles();
-            LoadProfileSwitcher();
+            LoadLayerOptions();
             kb.State.Map = cfg.Remap;
             kb.State.ProfileName = cfg.Active.Name;
             RefreshList();
@@ -984,23 +1012,28 @@ namespace KeyLayer
             changed();
         }
 
+        /// <summary>What a short press of a hold-mode layer key does, for the hint.</summary>
+        string HoldNote(int vk, ActivationMode mode)
+        {
+            if (mode != ActivationMode.Hold) return "";
+            string key = AppConfig.ToggleName(vk);
+            bool modifier = (vk >= 0xA0 && vk <= 0xA5) || vk == 0x5B || vk == 0x5C;
+            return modifier && !cfg.BlockUnmapped ? " In modalità «tieni premuto», se il primo tasto premuto non è rimappato, " + key +
+                                                    " funziona normalmente (es. per le maiuscole)."
+                 : modifier ? " In modalità «tieni premuto» " + key + " non scrive le maiuscole: usa l'altro Shift."
+                            : " In modalità «tieni premuto», un tocco breve di " + key + " da solo fa la sua funzione normale.";
+        }
+
         void UpdateHint()
         {
-            string key = AppConfig.ToggleName(cfg.ToggleVk);
-            bool modifier = (cfg.ToggleVk >= 0xA0 && cfg.ToggleVk <= 0xA5) || cfg.ToggleVk == 0x5B || cfg.ToggleVk == 0x5C;
-            string extra = cfg.Mode != ActivationMode.Hold ? ""
-                : modifier && !cfg.BlockUnmapped ? " In modalità «tieni premuto», se il primo tasto premuto non è rimappato, " + key +
-                             " funziona normalmente (es. per le maiuscole)."
-                : modifier ? " In modalità «tieni premuto» " + key + " non scrive le maiuscole: usa l'altro Shift."
-                           : " In modalità «tieni premuto», un tocco breve di " + key + " da solo fa la sua funzione normale.";
+            string extra = HoldNote(cfg.ToggleVk, cfg.Mode) + (cfg.HasLayer2 ? HoldNote(cfg.Toggle2Vk, cfg.Mode2) : "");
             string block = cfg.BlockUnmapped
                 ? " Con il layer attivo gli altri tasti sono bloccati (diventano rossi nell'overlay); Shift, Ctrl, Alt e Win funzionano."
                 : "";
-            var others = cfg.ProfileGestures();
-            string own = others.Count > 0 ? " Tasti propri dei profili: " + string.Join(", ", others) + "." : "";
             hint.Text = "Clicca un tasto sulla tastiera (oppure «Premi un tasto…») e scegli in cosa trasformarlo. " +
-                        "I tasti rimappati sono in giallo e funzionano solo mentre il layer è attivo: " + cfg.GestureText() + "." +
-                        block + own + extra + " Le modifiche vengono salvate subito.";
+                        "I tasti rimappati sono in giallo e funzionano solo mentre il layer è attivo: " +
+                        string.Join(" · ", cfg.AllGestures()) + "." +
+                        block + extra + " Le modifiche vengono salvate subito.";
         }
 
         /// <summary>The overlay was moved with the MoveOverlay key: show the new position in the list.</summary>

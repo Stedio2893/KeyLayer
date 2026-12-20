@@ -7,8 +7,9 @@ Rimappatura dei tasti "a layer" per Windows, in stile Vim. Programma **portable*
 1. Copia `dist\KeyLayer.exe` in una cartella qualsiasi (anche una chiavetta USB) e avvialo.
 2. Resta in esecuzione in background, con un'icona nell'area di notifica.
 3. Attiva il layer con **Shift destro**: compare l'overlay con la tastiera, con i tasti rimappati in **giallo**.
+4. Se vuoi, imposta un **secondo tasto** che attiva un altro profilo (vedi [Due tasti, due layer](#due-tasti-due-layer)).
 
-### Modalità di attivazione (Impostazioni → Modalità)
+### Modalità di attivazione (Impostazioni → Opzioni, accanto a ciascun tasto)
 
 | Modalità | Come funziona |
 |---|---|
@@ -18,22 +19,25 @@ Rimappatura dei tasti "a layer" per Windows, in stile Vim. Programma **portable*
 
 Un "tocco" vale solo se Shift destro viene premuto **da solo**: Shift+tasto e Shift+clic non contano. L'intervallo del doppio tocco si regola nel file ini (`DoubleTapMs`, predefinito 400 ms).
 
-### Tasti di attivazione
+### Due tasti, due layer
 
-Il **tasto principale** (Impostazioni → Opzioni) attiva il profilo selezionato. Oltre a Shift destro puoi scegliere Ctrl destro, Bloc Maiusc, Menu, Bloc Scorr, Pausa, Ins, **F1–F24**, oppure **«Altro tasto…»** e premere quello che vuoi.
+In Impostazioni → Opzioni ci sono due tasti di attivazione, ognuno con la sua modalità e il **suo profilo**:
 
-Ogni profilo può avere anche un **tasto proprio** (riquadro Profili → «Tasto proprio»), con la sua modalità. Quel tasto attiva direttamente il profilo, qualunque sia quello selezionato. Per esempio:
-
-| Tasto | Modalità | Effetto |
+| Riga | Esempio | Effetto |
 |---|---|---|
-| Shift destro | doppio tocco | accende / spegne il profilo selezionato (es. Personale) |
-| F9 | tieni premuto | Vim attivo finché tieni premuto F9 |
-| Bloc Maiusc | doppio tocco | accende / spegne un terzo profilo |
+| **Layer 1** – tasto, modalità, profilo | Invio · tieni premuto · ProfWASD | finché tieni premuto Invio è attivo ProfWASD |
+| **Layer 2** – tasto, modalità, profilo | Bloc Maiusc · tieni premuto · Personale | finché tieni premuto Bloc Maiusc è attivo Personale |
 
-- Con un layer acceso, il tasto di un altro profilo passa a quel profilo. Se è in modalità «tieni premuto», al rilascio torni al layer di prima.
-- I tasti che non sono modificatori (F1–F24, Bloc Maiusc, Ins…) **mantengono la loro funzione**: un tocco singolo che non completa il gesto viene ripetuto normalmente. Nel doppio tocco arriva con un ritardo di circa 0,4 s; nel «tieni premuto» arriva se lo rilasci subito senza premere altro. Se premi un altro tasto insieme, si comporta come un tasto normale.
+- Il layer 2 è facoltativo: con il tasto **«Nessuno»** è spento (predefinito).
+- Ogni tasto attiva sempre il suo profilo, qualunque sia il profilo che stai modificando nelle Impostazioni: non serve più cambiare profilo per passare da un layer all'altro.
+- I due layer non sono mai attivi insieme. Con un layer acceso in modalità «tieni premuto», il tasto dell'altro layer è un tasto non rimappato (quindi bloccato, se il blocco è attivo). Con un layer acceso in doppio tocco o tocco singolo, il tasto dell'altro layer passa a quel profilo; se è in modalità «tieni premuto», al rilascio torni al layer di prima.
+- Come tasto puoi scegliere Shift destro, Ctrl destro, Bloc Maiusc, Menu, Bloc Scorr, Pausa, Ins, **F1–F24**, oppure **«Altro tasto…»** e premere quello che vuoi (per esempio Invio).
+- I tasti che non sono modificatori (Invio, F1–F24, Bloc Maiusc, Ins…) **mantengono la loro funzione**: un tocco singolo che non completa il gesto viene ripetuto normalmente. Nel doppio tocco arriva con un ritardo di circa 0,4 s; nel «tieni premuto» arriva se lo rilasci subito senza premere altro. Se premi un altro tasto insieme, si comporta come un tasto normale.
 - Molti portatili hanno i tasti F «invertiti» (volume, luminosità…): in quel caso F9 si ottiene con **Fn+F9**, oppure attivando il blocco Fn.
-- Un tasto di attivazione non si può rimappare, e ogni tasto può attivare un solo profilo.
+- Un tasto di attivazione non si può rimappare: se lo scegli mentre è rimappato in qualche profilo, KeyLayer ti avvisa prima di togliere quelle rimappature.
+- Dal menu dell'icona → **Profilo** puoi cambiare al volo il profilo di ciascun tasto.
+
+**Dalle versioni precedenti:** al primo avvio il layer 1 attiva il profilo che era selezionato, e il primo «Tasto proprio» di un profilo diventa il layer 2. Gli eventuali altri tasti propri restano attivi e si modificano solo nel file ini (`@Key`, `@Mode`).
 
 ### Tasti non rimappati
 
@@ -90,7 +94,7 @@ Finché KeyLayer è in esecuzione vengono disattivati i **Tasti permanenti** e l
 
 ## Profili
 
-Le rimappature sono raccolte in **profili**. Ne è attivo uno alla volta, e puoi cambiarlo dalle Impostazioni o dal menu dell'icona → **Profilo**. L'overlay mostra il nome del profilo attivo.
+Le rimappature sono raccolte in **profili**. Ogni tasto di attivazione (layer 1 e layer 2) attiva il suo profilo: si sceglie in Impostazioni → Opzioni o dal menu dell'icona → **Profilo**. L'overlay mostra il nome del profilo attivo.
 
 Il profilo **Personale** (predefinito) contiene:
 
@@ -139,14 +143,14 @@ Le scorciatoie dipendono dall'applicazione: Ctrl+F e F3 funzionano nella maggior
 
 Fai clic sull'icona nella barra delle applicazioni (oppure riavvia l'exe mentre è già in esecuzione):
 
-- **Profilo**: scegli il profilo da modificare e usare, caricane uno pronto, oppure creane uno nuovo, rinominalo, eliminalo o svuotalo. Con **«Tasto proprio»** gli assegni un tasto e una modalità che lo attivano direttamente;
+- **Profilo**: scegli il profilo da modificare, caricane uno pronto, oppure creane uno nuovo, rinominalo, eliminalo o svuotalo. Quale profilo attiva ciascun tasto si sceglie nelle Opzioni (Layer 1 e Layer 2);
 - clicca un tasto sulla tastiera disegnata, oppure usa **«Premi un tasto…»**;
 - scegli la variante: **da solo**, **con Shift** o **con Ctrl**. Per esempio `G` e `Shift+G` possono fare cose diverse. Con la variante selezionata, la tastiera mostra le mappature di quella variante;
 - scegli dal menu a tendina «Diventa» in cosa trasformarlo (frecce, Home/Fine, PagSu/PagGiù, Canc, Esc, tasti multimediali, lettere, F1-F24, «Esci dal layer», …) e, se vuoi, aggiungi i modificatori Ctrl/Shift/Alt/Win (es. `Y` → `Ctrl+←` per saltare di una parola);
 - **oppure** scrivi una **sequenza** di tasti separati da virgole, per esempio `End, Enter` o `Home, Shift+Down, Ctrl+X`. `LayerOff` spegne il layer in quel punto, `MoveOverlay` sposta l'overlay sul lato successivo;
 - facoltativo: un'**etichetta** breve da mostrare sul tasto nell'overlay (es. «undo»);
 - premi **Assegna**. «Nessuno» disattiva il tasto mentre il layer è attivo;
-- opzioni: tasto di attivazione, modalità, posizione, opacità e dimensione dell'overlay, avvio con Windows.
+- opzioni: tasto, modalità e profilo del layer 1 e del layer 2, posizione, opacità e dimensione dell'overlay, avvio con Windows.
 
 La finestra si può ridimensionare e massimizzare: la tastiera disegnata segue la larghezza, l'elenco delle rimappature usa l'altezza in più e, se la finestra è abbastanza larga, le Opzioni si spostano accanto alla tastiera. Se è più piccola del contenuto, compaiono le barre di scorrimento.
 
@@ -155,8 +159,12 @@ Le modifiche si salvano subito in `KeyLayer.ini`, accanto all'exe. Il file è di
 ```ini
 [Settings]
 Profile=Personale
-ToggleKey=RShift
-ActivationMode=DoubleTap
+ToggleKey=Enter
+ActivationMode=Hold
+ToggleProfile=Vim
+ToggleKey2=CapsLock
+ActivationMode2=Hold
+ToggleProfile2=Personale
 DoubleTapMs=400
 DisableStickyKeys=1
 MouseSlowdown=50
@@ -178,21 +186,19 @@ M=End
 Y=Ctrl+Left
 
 [Profile:Vim]
-@Key=F9
-@Mode=Hold
 G=Ctrl+Home | doc↑
 Shift+G=Ctrl+End | doc↓
 D=Home, Shift+Down, Ctrl+X | taglia
 O=End, Enter, LayerOff | riga↓
 ```
 
-Sintassi di una riga: `Tasto=Destinazione | etichetta`. Il tasto può avere il prefisso `Shift+` o `Ctrl+` (variante). La destinazione è un tasto con eventuali modificatori, oppure una sequenza separata da virgole. `@Key` e `@Mode` (`Hold`, `DoubleTap` o `SingleTap`) impostano il tasto proprio del profilo. I file creati con le versioni precedenti, con la sezione `[Remap]`, vengono letti come profilo «Personale».
+Sintassi di una riga: `Tasto=Destinazione | etichetta`. Il tasto può avere il prefisso `Shift+` o `Ctrl+` (variante). La destinazione è un tasto con eventuali modificatori, oppure una sequenza separata da virgole. `Profile` è il profilo aperto nelle Impostazioni. `ToggleKey`, `ActivationMode` e `ToggleProfile` sono tasto, modalità (`Hold`, `DoubleTap` o `SingleTap`) e profilo del layer 1; `ToggleKey2`, `ActivationMode2` e `ToggleProfile2` quelli del layer 2 (`ToggleKey2=None` per non usarlo). In una sezione di profilo, `@Key` e `@Mode` aggiungono un altro tasto che attiva direttamente quel profilo. I file creati con le versioni precedenti, con la sezione `[Remap]`, vengono letti come profilo «Personale».
 
 ## Note
 
 - **Portabilità:** tutto resta nella cartella dell'exe. L'unica eccezione è l'opzione "Avvia con Windows" (disattivata di default), che aggiunge una voce nel registro utente `HKCU\...\Run`; togliendo la spunta la voce viene rimossa. Se sposti la cartella, al primo avvio la voce viene aggiornata al nuovo percorso. Una seconda copia avviata da un'altra cartella (per esempio da una chiavetta USB) non tocca la voce, finché l'exe registrato esiste.
 - **Finestre come amministratore:** per una regola di sicurezza di Windows (UIPI), un programma non elevato non può intercettare i tasti delle finestre aperte come amministratore. Per rimappare anche lì, avvia KeyLayer come amministratore.
-- **Menu dell'icona:** Impostazioni, attiva/disattiva il layer, *Profilo* (cambio rapido), *Sospendi* (disattiva KeyLayer senza chiuderlo), apri cartella, esci.
+- **Menu dell'icona:** Impostazioni, attiva/disattiva il layer 1, *Profilo* (cambio rapido del profilo di ogni tasto), *Sospendi* (disattiva KeyLayer senza chiuderlo), apri cartella, esci.
 - **Da riga di comando:** `KeyLayer.exe` con l'app già aperta apre le impostazioni; `KeyLayer.exe /exit` la chiude in modo pulito, ripristinando anche i Tasti permanenti; `/silent` la avvia senza notifica.
 
 ## Compilare
