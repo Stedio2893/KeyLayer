@@ -51,7 +51,20 @@ namespace KeyLayer
                 {
                     MessageBox.Show(e.Exception.ToString(), "KeyLayer - errore", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 };
-                try { Application.Run(new TrayApp(silent)); }
+                try
+                {
+                    TrayApp app;
+                    try { app = new TrayApp(silent); }
+                    catch (AppConfig.UnreadableException ex)
+                    {
+                        // starting with the defaults would overwrite the user's profiles at the first save
+                        MessageBox.Show("Impossibile leggere " + AppConfig.FilePath + "\n" + ex.Message +
+                            "\n\nLe tue impostazioni non sono state toccate. Chiudi il programma che sta usando il file e riavvia KeyLayer.",
+                            "KeyLayer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    Application.Run(app);
+                }
                 finally { AccessibilityGuard.Restore(); }
                 GC.KeepAlive(mutex);
             }
@@ -216,7 +229,10 @@ namespace KeyLayer
             miProfile.DropDownOpening += delegate
             {
                 // one list of profiles per layer key: «Invio (layer 1)» then «Bloc Maiusc (layer 2)»
+                var old = new ToolStripItem[miProfile.DropDownItems.Count];
+                miProfile.DropDownItems.CopyTo(old, 0);
                 miProfile.DropDownItems.Clear();
+                foreach (ToolStripItem o in old) o.Dispose(); // Clear only detaches them
                 AddProfileChoices(miProfile, 1, AppConfig.ToggleName(cfg.ToggleVk), cfg.Layer1Profile);
                 if (cfg.HasLayer2)
                 {
@@ -226,11 +242,17 @@ namespace KeyLayer
             };
             var miFolder = new ToolStripMenuItem("Apri cartella del programma", null, delegate
             {
-                try { Process.Start("explorer.exe", "\"" + AppDomain.CurrentDomain.BaseDirectory + "\""); } catch (Exception) { }
+                OpenProgramFolder();
             });
             var miExit = new ToolStripMenuItem("Esci", null, delegate { Exit(); });
             menu.Items.AddRange(new ToolStripItem[] { miSettings, miLayer, miProfile, miPause, new ToolStripSeparator(), miFolder, new ToolStripSeparator(), miExit });
             return menu;
+        }
+
+        /// <summary>Opens the folder itself through the shell: no program name that Windows would have to search for.</summary>
+        public static void OpenProgramFolder()
+        {
+            try { using (Process.Start(AppDomain.CurrentDomain.BaseDirectory)) { } } catch (Exception) { }
         }
 
         void AddProfileChoices(ToolStripMenuItem menu, int layer, string keyName, Profile current)

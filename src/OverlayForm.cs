@@ -99,9 +99,9 @@ namespace KeyLayer
 
         public void Render(Bitmap bmp, Point location, byte opacity)
         {
+            IntPtr hBitmap = bmp.GetHbitmap(Color.FromArgb(0)); // the only call that can throw: nothing to release yet
             IntPtr screenDc = Native.GetDC(IntPtr.Zero);
             IntPtr memDc = Native.CreateCompatibleDC(screenDc);
-            IntPtr hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
             IntPtr old = Native.SelectObject(memDc, hBitmap);
             try
             {

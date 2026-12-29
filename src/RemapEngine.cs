@@ -919,7 +919,8 @@ namespace KeyLayer
         {
             Switcher prev = holdPrev;
             holdPrev = null;
-            if (current == null) return; // switched off meanwhile (e.g. LayerOff)
+            // switched off meanwhile (e.g. LayerOff), or the other layer was switched on with a tap: leave it as it is
+            if (current == null || !activeByHold) return;
             if (prev != null) Activate(prev, false);
             else Deactivate();
         }

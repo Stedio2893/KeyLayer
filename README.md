@@ -30,7 +30,7 @@ In Impostazioni → Opzioni ci sono due tasti di attivazione, ognuno con la sua 
 
 - Il layer 2 è facoltativo: con il tasto **«Nessuno»** è spento (predefinito).
 - Ogni tasto attiva sempre il suo profilo, qualunque sia il profilo che stai modificando nelle Impostazioni: non serve più cambiare profilo per passare da un layer all'altro.
-- I due layer non sono mai attivi insieme. Con un layer acceso in modalità «tieni premuto», il tasto dell'altro layer è un tasto non rimappato (quindi bloccato, se il blocco è attivo). Con un layer acceso in doppio tocco o tocco singolo, il tasto dell'altro layer passa a quel profilo; se è in modalità «tieni premuto», al rilascio torni al layer di prima.
+- I due layer non sono mai attivi insieme. Se entrambi sono in modalità «tieni premuto», mentre tieni un tasto l'altro è un tasto non rimappato (quindi bloccato, se il blocco è attivo). Negli altri casi il tasto dell'altro layer passa a quel profilo: con doppio tocco o tocco singolo ci resti finché non lo spegni, con «tieni premuto» al rilascio torni al layer di prima.
 - Come tasto puoi scegliere Shift destro, Ctrl destro, Bloc Maiusc, Menu, Bloc Scorr, Pausa, Ins, **F1–F24**, oppure **«Altro tasto…»** e premere quello che vuoi (per esempio Invio).
 - I tasti che non sono modificatori (Invio, F1–F24, Bloc Maiusc, Ins…) **mantengono la loro funzione**: un tocco singolo che non completa il gesto viene ripetuto normalmente. Nel doppio tocco arriva con un ritardo di circa 0,4 s; nel «tieni premuto» arriva se lo rilasci subito senza premere altro. Se premi un altro tasto insieme, si comporta come un tasto normale.
 - Molti portatili hanno i tasti F «invertiti» (volume, luminosità…): in quel caso F9 si ottiene con **Fn+F9**, oppure attivando il blocco Fn.
@@ -154,7 +154,7 @@ Fai clic sull'icona nella barra delle applicazioni (oppure riavvia l'exe mentre 
 
 La finestra si può ridimensionare e massimizzare: la tastiera disegnata segue la larghezza, l'elenco delle rimappature usa l'altezza in più e, se la finestra è abbastanza larga, le Opzioni si spostano accanto alla tastiera. Se è più piccola del contenuto, compaiono le barre di scorrimento.
 
-Le modifiche si salvano subito in `KeyLayer.ini`, accanto all'exe. Il file è di testo e si può modificare anche a mano (con l'app chiusa):
+Il titolo della finestra mostra la versione di KeyLayer. Le modifiche si salvano subito in `KeyLayer.ini`, accanto all'exe. Il file è di testo e si può modificare anche a mano (con l'app chiusa):
 
 ```ini
 [Settings]

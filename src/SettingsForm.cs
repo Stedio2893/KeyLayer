@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -58,6 +57,10 @@ namespace KeyLayer
 
         int CurKey { get { return selected | variant; } }
 
+        // what the window does not dispose by itself (fonts, icon, tooltips, menu): released when it closes
+        readonly List<IDisposable> owned = new List<IDisposable>();
+        T Own<T>(T d) where T : IDisposable { if (d != null) owned.Add(d); return d; }
+
         public SettingsForm(AppConfig cfg, RemapEngine engine, Action changed)
         {
             this.cfg = cfg;
@@ -67,13 +70,13 @@ namespace KeyLayer
             hkl = Native.GetKeyboardLayout(0);
             keys = KeyLayer.Layout.Build(cfg.KeyboardType, hkl);
 
-            Text = "KeyLayer – Impostazioni";
-            Font = new Font("Segoe UI", 9f);
+            Text = "KeyLayer " + Application.ProductVersion + " – Impostazioni";
+            Font = Own(new Font("Segoe UI", 9f));
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
+            try { Icon = Own(Icon.ExtractAssociatedIcon(Application.ExecutablePath)); } catch (Exception) { }
 
             BuildUi();
             LoadOptions();
@@ -256,7 +259,7 @@ namespace KeyLayer
                 SelectKey(selected);
             };
             pr.Controls.Add(cbProfile);
-            var templateMenu = new ContextMenuStrip();
+            var templateMenu = Own(new ContextMenuStrip());
             foreach (string t in ProfileTemplates.Names)
             {
                 string name = t;
@@ -278,7 +281,7 @@ namespace KeyLayer
                 cfg.Remap.Clear(); Changed(); SelectKey(selected);
             }));
             left.Controls.Add(pb);
-            var tip = new ToolTip();
+            var tip = Own(new ToolTip());
             tip.SetToolTip(cbProfile, "Il profilo che stai modificando qui sotto.\n" +
                                       "Quale profilo attiva ciascun tasto si sceglie in Opzioni (Layer 1 e Layer 2).");
 
@@ -301,7 +304,7 @@ namespace KeyLayer
 
             // --- Key editor ---
             var right = Flow(FlowDirection.TopDown);
-            lblSel = new Label { AutoSize = true, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Margin = new Padding(0, S(4), 0, S(6)), MaximumSize = new Size(S(280), 0) };
+            lblSel = new Label { AutoSize = true, Font = Own(new Font("Segoe UI", 10.5f, FontStyle.Bold)), Margin = new Padding(0, S(4), 0, S(6)), MaximumSize = new Size(S(280), 0) };
             right.Controls.Add(lblSel);
             btCapture = Btn("Premi un tasto…", StartCapture);
             right.Controls.Add(btCapture);
@@ -421,7 +424,7 @@ namespace KeyLayer
                 if (!loading) { cfg.Scale = tbScale.Value; changed(); }
             };
             chAuto = new CheckBox { Text = "Avvia con Windows", AutoSize = true, Margin = new Padding(0, S(6), 0, 0) };
-            var optTip = new ToolTip();
+            var optTip = Own(new ToolTip());
             optTip.SetToolTip(chSticky, "Disattiva i «Tasti permanenti» e la scorciatoia di «Filtro tasti» finché KeyLayer è in esecuzione;\nall'uscita vengono ripristinati.");
             optTip.SetToolTip(chAuto, "Aggiunge KeyLayer all'avvio di Windows (registro utente). Togli la spunta per rimuoverlo.");
             chAuto.CheckedChanged += delegate
@@ -485,10 +488,7 @@ namespace KeyLayer
             fb.Anchor = AnchorStyles.Right;
             btTest = Btn("Mostra overlay", delegate { if (engine.Enabled) engine.SetActive(!engine.Active); });
             fb.Controls.Add(btTest);
-            fb.Controls.Add(Btn("Apri cartella", delegate
-            {
-                try { Process.Start("explorer.exe", "\"" + AppDomain.CurrentDomain.BaseDirectory + "\""); } catch (Exception) { }
-            }));
+            fb.Controls.Add(Btn("Apri cartella", TrayApp.OpenProgramFolder));
             fb.Controls.Add(Btn("Chiudi", Close));
             foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -659,12 +659,18 @@ namespace KeyLayer
             loading = was;
         }
 
+        /// <summary>One «press a key» at a time: a second one would replace the first, which would never finish.</summary>
+        void SetCaptureUi(bool enabled)
+        {
+            cbToggle.Enabled = cbToggle2.Enabled = btCapture.Enabled = enabled;
+        }
+
         /// <summary>«Altro tasto…»: the next key pressed becomes the switcher.</summary>
         void CaptureSwitcher(Action<int> apply, Action cancel)
         {
             hint.Text = "Premi ora il tasto da usare per attivare il layer (per esempio un tasto funzione)…";
             hint.ForeColor = Color.DarkOrange;
-            cbToggle.Enabled = cbToggle2.Enabled = false;
+            SetCaptureUi(false);
             engine.BeginCapture(delegate (int vk)
             {
                 try
@@ -672,7 +678,7 @@ namespace KeyLayer
                     BeginInvoke(new Action(delegate
                     {
                         hint.ForeColor = SystemColors.ControlText;
-                        cbToggle.Enabled = cbToggle2.Enabled = true;
+                        SetCaptureUi(true);
                         UpdateHint();
                         if (vk == 0x1B) cancel(); // Esc: cancelled
                         else apply(vk);
@@ -987,7 +993,7 @@ namespace KeyLayer
         void StartCapture()
         {
             btCapture.Text = "Premi ora il tasto da rimappare…";
-            btCapture.Enabled = false;
+            SetCaptureUi(false);
             engine.BeginCapture(delegate (int vk)
             {
                 try
@@ -995,7 +1001,7 @@ namespace KeyLayer
                     BeginInvoke(new Action(delegate
                     {
                         btCapture.Text = "Premi un tasto…";
-                        btCapture.Enabled = true;
+                        SetCaptureUi(true);
                         SelectKey(vk);
                     }));
                 }
@@ -1055,6 +1061,14 @@ namespace KeyLayer
             fitTimer.Dispose();
             engine.CancelCapture();
             base.OnFormClosed(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing); // first the controls that use them
+            if (!disposing) return;
+            foreach (IDisposable d in owned) d.Dispose();
+            owned.Clear();
         }
     }
 }

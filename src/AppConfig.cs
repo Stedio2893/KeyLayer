@@ -337,7 +337,7 @@ namespace KeyLayer
             bool layer2Set = false;
             string section = "";
             Profile current = null;
-            foreach (string raw in File.ReadAllLines(FilePath, Encoding.UTF8))
+            foreach (string raw in ReadLines())
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
@@ -438,6 +438,46 @@ namespace KeyLayer
             return c;
         }
 
+        /// <summary>The configuration exists but cannot be read.</summary>
+        public sealed class UnreadableException : Exception
+        {
+            public UnreadableException(Exception inner) : base(inner.Message, inner) { }
+        }
+
+        /// <summary>The file may be busy for a moment (antivirus, cloud sync, an editor): try for a second, then give up.</summary>
+        static string[] ReadLines()
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { return File.ReadAllLines(FilePath, Encoding.UTF8); }
+                catch (UnauthorizedAccessException ex) { throw new UnreadableException(ex); }
+                catch (IOException ex) { if (attempt >= 10) throw new UnreadableException(ex); }
+                System.Threading.Thread.Sleep(100);
+            }
+        }
+
+        /// <summary>
+        /// Writes a temporary file and swaps it in, so a full disk, a crash or an unplugged USB stick halfway through
+        /// cannot leave an empty or truncated configuration.
+        /// </summary>
+        static void WriteSafely(string text)
+        {
+            var enc = new UTF8Encoding(false);
+            string tmp = FilePath + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, text, enc);
+                if (!File.Exists(FilePath)) { File.Move(tmp, FilePath); return; }
+                try { File.Replace(tmp, FilePath, null); }
+                catch (PlatformNotSupportedException) { File.Copy(tmp, FilePath, true); }
+                catch (IOException) { File.Copy(tmp, FilePath, true); } // file systems without an atomic replace
+            }
+            finally
+            {
+                try { File.Delete(tmp); } catch (Exception) { }
+            }
+        }
+
         Profile GetOrAdd(string name)
         {
             Profile p = Find(name);
@@ -495,7 +535,7 @@ namespace KeyLayer
                 foreach (var kv in p.Remap.OrderBy(x => KeyNames.Name(x.Key & 0xFFFF), StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Key))
                     sb.AppendLine(KeyNames.SourceName(kv.Key) + "=" + kv.Value.ToConfig());
             }
-            File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
+            WriteSafely(sb.ToString());
         }
     }
 
